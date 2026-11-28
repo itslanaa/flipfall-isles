@@ -1,62 +1,118 @@
-// Keyboard and mouse. Held keys walk and jump; the mouse aims at a cell; left click digs and right
-// click places; 1 to 3 pick the block. One-shot presses (start, pause, restart) are queued as bit
-// flags and taken once by the loop.
+// Keyboard, mouse and pointer lock in one place. The game asks "what is held right now" and
+// "what was tapped since the last frame"; it never listens to a browser event itself.
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
+const MOVE_KEYS = {
+  KeyW: 'forward', KeyS: 'back', KeyA: 'left', KeyD: 'right',
+  ArrowUp: 'forward', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right',
+};
 
-export function createInput(canvas, view) {
-  const held = new Set();
-  const mouse = { x: view.width / 2, y: view.height / 2, dig: false, place: false };
-  let actions = 0;
-  let slot = -1;
+export class Input {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {{ onLockChange?: (locked: boolean) => void, onWheel?: (dir: number) => void }} hooks
+   */
+  constructor(canvas, hooks = {}) {
+    this.canvas = canvas;
+    this.hooks = hooks;
+    this.keys = new Set();
+    this.tapped = new Set();
+    this.buttons = new Set();
+    this.lookX = 0;
+    this.lookY = 0;
+    this.wheel = 0;
+    this.locked = false;
+    this.sensitivity = 0.0022;
 
-  window.addEventListener('keydown', (event) => {
-    if (['Space', 'Enter'].includes(event.code) && !event.repeat) actions |= ACTION_CONFIRM;
-    if (['KeyP', 'Escape'].includes(event.code) && !event.repeat) actions |= ACTION_PAUSE;
-    if (/^Digit[1-3]$/.test(event.code)) slot = Number(event.code.slice(5)) - 1;
-    held.add(event.code);
-    if (event.code.startsWith('Arrow') || event.code === 'Space') event.preventDefault();
-  });
-  window.addEventListener('keyup', (event) => held.delete(event.code));
-  window.addEventListener('blur', () => held.clear());
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-  canvas.addEventListener('pointermove', (event) => {
-    const box = canvas.getBoundingClientRect();
-    mouse.x = ((event.clientX - box.left) / box.width) * view.width;
-    mouse.y = ((event.clientY - box.top) / box.height) * view.height;
-  });
-  canvas.addEventListener('pointerdown', (event) => {
-    if (event.button === 0) mouse.dig = true;
-    if (event.button === 2) mouse.place = true;
-    actions |= ACTION_CONFIRM;
-  });
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      this.tapped.add(e.code);
+      if (['Space', 'KeyG', 'KeyR', 'Tab'].includes(e.code)) e.preventDefault();
+    });
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+    });
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.buttons.clear();
+    });
 
-  return {
-    mouse,
-    move() {
-      const left = held.has('KeyA') || held.has('ArrowLeft');
-      const right = held.has('KeyD') || held.has('ArrowRight');
-      return (right ? 1 : 0) - (left ? 1 : 0);
-    },
-    jump() {
-      return held.has('KeyW') || held.has('ArrowUp') || held.has('Space');
-    },
-    takeSlot() {
-      const taken = slot;
-      slot = -1;
-      return taken;
-    },
-    takeClicks() {
-      const clicks = { dig: mouse.dig, place: mouse.place };
-      mouse.dig = false;
-      mouse.place = false;
-      return clicks;
-    },
-    takeActions() {
-      const taken = actions;
-      actions = 0;
-      return taken;
-    },
-  };
+    canvas.addEventListener('mousedown', (e) => {
+      this.buttons.add(e.button);
+      if (!this.locked) this.lock();
+      e.preventDefault();
+    });
+    window.addEventListener('mouseup', (e) => {
+      this.buttons.delete(e.button);
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!this.locked) return;
+      this.lookX += e.movementX || 0;
+      this.lookY += e.movementY || 0;
+    });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('wheel', (e) => {
+      this.wheel += Math.sign(e.deltaY);
+      e.preventDefault();
+    }, { passive: false });
+
+    document.addEventListener('pointerlockchange', () => {
+      this.locked = document.pointerLockElement === canvas;
+      if (!this.locked) {
+        this.buttons.clear();
+        this.keys.clear();
+      }
+      this.hooks.onLockChange?.(this.locked);
+    });
+  }
+
+  lock() {
+    if (this.locked) return;
+    const request = this.canvas.requestPointerLock?.();
+    if (request && typeof request.catch === 'function') request.catch(() => {});
+  }
+
+  unlock() {
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  /** Pressed since the previous call. */
+  tappedKey(code) {
+    return this.tapped.has(code);
+  }
+
+  takeLook() {
+    const dx = this.lookX * this.sensitivity;
+    const dy = this.lookY * this.sensitivity;
+    this.lookX = 0;
+    this.lookY = 0;
+    return { dx, dy };
+  }
+
+  takeWheel() {
+    const w = this.wheel;
+    this.wheel = 0;
+    return w;
+  }
+
+  move() {
+    let forward = 0;
+    let right = 0;
+    for (const code of this.keys) {
+      const dir = MOVE_KEYS[code];
+      if (dir === 'forward') forward += 1;
+      else if (dir === 'back') forward -= 1;
+      else if (dir === 'right') right += 1;
+      else if (dir === 'left') right -= 1;
+    }
+    return {
+      forward,
+      right,
+      jump: this.keys.has('Space'),
+    };
+  }
+
+  endFrame() {
+    this.tapped.clear();
+  }
 }

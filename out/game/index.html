@@ -3,14 +3,204 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pocket Quarry</title>
+<title>Flipfall Isles</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #11141b; }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; touch-action: none; }
+  :root {
+    --ink: #eef3ff;
+    --dim: #9aa7c7;
+    --ember: #ff9a5c;
+    --mint: #6fe3b4;
+    --panel: rgba(11, 13, 28, 0.72);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: #090b18; overflow: hidden; }
+  body {
+    font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    cursor: default;
+  }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* ---- title ---- */
+  #title {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; justify-content: center;
+    padding: clamp(24px, 6vw, 88px);
+    background: radial-gradient(120% 90% at 18% 40%, rgba(9, 11, 24, 0.86) 0%, rgba(9, 11, 24, 0.55) 45%, rgba(9, 11, 24, 0) 72%);
+    transition: opacity 260ms ease;
+  }
+  #title.hidden { opacity: 0; pointer-events: none; }
+  .kicker {
+    font-size: 12px; letter-spacing: 0.34em; text-transform: uppercase;
+    color: var(--mint); margin-bottom: 18px;
+  }
+  .kicker b { color: var(--ember); font-weight: 600; }
+  h1 {
+    margin: 0; font-size: clamp(40px, 8vw, 92px); line-height: 0.92;
+    letter-spacing: 0.02em; font-weight: 700;
+    text-shadow: 0 4px 40px rgba(0, 0, 0, 0.55);
+  }
+  h1 span { display: block; color: var(--ember); }
+  .pitch {
+    margin: 22px 0 0; max-width: 34ch; font-size: 14px; line-height: 1.7; color: var(--dim);
+  }
+  .play {
+    margin-top: 34px; display: inline-flex; align-items: center; gap: 14px;
+    align-self: flex-start;
+    padding: 14px 26px; border: 1px solid rgba(238, 243, 255, 0.35);
+    background: rgba(238, 243, 255, 0.06);
+    font: inherit; font-size: 15px; letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--ink); cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+  }
+  .play:hover { background: rgba(255, 154, 92, 0.16); border-color: var(--ember); transform: translateX(3px); }
+  .play kbd { font-size: 11px; color: var(--dim); letter-spacing: 0.1em; }
+  .keys {
+    margin-top: 34px; display: grid; grid-template-columns: auto auto; gap: 8px 22px;
+    font-size: 12.5px; color: var(--dim); justify-content: start;
+  }
+  .keys dt { color: var(--ink); letter-spacing: 0.08em; }
+  .keys dd { margin: 0; }
+  .best { margin-top: 26px; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
+  .best b { color: var(--mint); font-size: 15px; letter-spacing: 0.04em; }
+
+  /* ---- in-game hud ---- */
+  #hud { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 220ms ease; }
+  #hud.on { opacity: 1; }
+  #crosshair {
+    position: absolute; left: 50%; top: 50%; width: 18px; height: 18px;
+    margin: -9px 0 0 -9px;
+  }
+  #crosshair::before, #crosshair::after {
+    content: ""; position: absolute; background: rgba(238, 243, 255, 0.82);
+    box-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
+  }
+  #crosshair::before { left: 8px; top: 1px; width: 2px; height: 16px; }
+  #crosshair::after { top: 8px; left: 1px; height: 2px; width: 16px; }
+
+  #stats {
+    position: absolute; top: 22px; left: 24px; display: flex; flex-direction: column; gap: 7px;
+    font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim);
+  }
+  #stats .row { display: flex; gap: 10px; align-items: baseline; }
+  #stats b { color: var(--ink); font-size: 17px; letter-spacing: 0.04em; }
+  #stats .shards b { color: var(--ember); }
+  #stats .hearts b { color: var(--mint); font-size: 15px; letter-spacing: 0.1em; }
+
+  #gravityFlag {
+    position: absolute; top: 22px; right: 24px; text-align: right;
+    font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--dim);
+  }
+  #gravityFlag b { display: block; font-size: 15px; letter-spacing: 0.12em; color: var(--mint); margin-top: 5px; }
+  #gravityFlag.up b { color: var(--ember); }
+
+  #hotbar {
+    position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 8px;
+  }
+  .slot {
+    width: 56px; height: 56px; border: 1px solid rgba(238, 243, 255, 0.18);
+    background: rgba(11, 13, 28, 0.5);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim);
+  }
+  .slot i { display: block; width: 18px; height: 18px; border-radius: 2px; box-shadow: inset 0 -4px 0 rgba(0,0,0,0.22); }
+  .slot.sel { border-color: var(--ember); color: var(--ink); background: rgba(255, 154, 92, 0.12); }
+
+  #toast {
+    position: absolute; left: 50%; bottom: 120px; transform: translate(-50%, 8px);
+    font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--mint);
+    opacity: 0; transition: opacity 180ms ease, transform 180ms ease;
+  }
+  #toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  /* ---- pause + end ---- */
+  #pause, #end {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(9, 11, 24, 0.62); backdrop-filter: blur(3px); text-align: center;
+  }
+  #pause.on, #end.on { display: flex; }
+  #pause .box, #end .box { padding: 36px 44px; max-width: 560px; }
+  #pause h2, #end h2 { margin: 0 0 10px; font-size: 28px; letter-spacing: 0.14em; text-transform: uppercase; }
+  #end h2 { color: var(--ember); }
+  #pause p, #end p { margin: 0; color: var(--dim); font-size: 13px; line-height: 1.8; }
+  #end .figures { display: flex; gap: 40px; justify-content: center; margin: 26px 0 8px; }
+  #end .figures div { font-size: 10.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
+  #end .figures b { display: block; margin-top: 6px; font-size: 26px; letter-spacing: 0.04em; color: var(--ink); }
+  #end .hint { margin-top: 22px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--mint); }
+  #flash { position: absolute; inset: 0; background: #ff9a5c; opacity: 0; pointer-events: none; }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="Pocket Quarry: dig through the block ground, place blocks and bring up six gems"></canvas>
-<script type="module" src="./src/main.js"></script>
+<div id="app">
+  <canvas id="view"></canvas>
+
+  <section id="title">
+    <div class="kicker">make.fun &middot; gravity, inverted</div>
+    <h1>Flipfall<span>Isles</span></h1>
+    <p class="pitch">Two islands hang over the void, mirror to mirror. Mine their skins, raise your own stairs, and press <b>G</b> to fall upward onto the other one. Gather every ember shard to set the isles right.</p>
+    <button class="play" id="playBtn">Click to play <kbd>or press Enter</kbd></button>
+    <dl class="keys">
+      <dt>WASD</dt><dd>move</dd>
+      <dt>Mouse</dt><dd>look</dd>
+      <dt>Left click</dt><dd>break block</dd>
+      <dt>Right click</dt><dd>place block</dd>
+      <dt>G</dt><dd>flip gravity</dd>
+      <dt>R</dt><dd>restart run</dd>
+      <dt>1 &ndash; 6 / wheel</dt><dd>pick block</dd>
+    </dl>
+    <div class="best">Best ascent&nbsp; <b id="bestScore">&mdash;</b></div>
+  </section>
+
+  <div id="hud">
+    <div id="crosshair"></div>
+    <div id="stats">
+      <div class="row shards"><span>Sunstones</span><b><span id="shardCount">0</span> / <span id="shardTotal">12</span></b></div>
+      <div class="row hearts"><span>Hearts</span><b id="heartsDisplay">♥♥♥</b></div>
+      <div class="row"><span>Time</span><b id="clock">0:00</b></div>
+    </div>
+    <div id="gravityFlag">Gravity<b id="gravityText">Down</b></div>
+    <div id="hotbar"></div>
+    <div id="toast"></div>
+  </div>
+
+  <div id="pause">
+    <div class="box">
+      <h2>Paused</h2>
+      <p>Click anywhere to take the camera back.<br>Press R to restart the run.</p>
+    </div>
+  </div>
+
+  <div id="end">
+    <div class="box">
+      <h2>Isles restored</h2>
+      <p>Every ember shard is yours. The two islands settle back into balance.</p>
+      <div class="figures">
+        <div>Your time<b id="endTime">&mdash;</b></div>
+        <div>Best<b id="endBest">&mdash;</b></div>
+        <div>Blocks placed<b id="endPlaced">0</b></div>
+      </div>
+      <div class="hint">Press R to fall again      </div>
+    </div>
+  </div>
+
+  <div id="gameover">
+    <div class="box">
+      <h2>Isles lost</h2>
+      <p>The void claimed you. You fell with 0 hearts remaining. Press R to fall again.</p>
+      <div class="figures">
+        <div>Time<b id="goTime">&mdash;</b></div>
+        <div>Sunstones<b id="goShards">0 / 12</b></div>
+      </div>
+      <div class="hint">Press R to fall again</div>
+    </div>
+  </div>
+
+  <div id="flash"></div>
+</div>
+<script type="module" src="src/main.js"></script>
 </body>
 </html>

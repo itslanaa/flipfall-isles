@@ -1,43 +1,65 @@
-// Every tuning number of Pocket Quarry in one place: the world's size, the blocks, the player's
-// body and speed, and how far it reaches. Tiles are the unit of length; seconds the unit of time.
+// Every number that shapes Flipfall Isles lives here, plus the block palette the
+// world, the renderer and the HUD all read. Nothing here touches the DOM or three.js.
 
-/** The fixed simulation step, in seconds. */
-export const STEP = 1 / 60;
-/** The drawing surface, in pixels; the canvas is scaled to the window. */
-export const VIEW = { width: 1280, height: 720 };
-/** One tile on screen, in pixels. */
-export const TILE = 32;
-/** The world, in tiles. */
-export const WORLD = { width: 72, height: 44, surface: 14 };
-/** How many gems a world hides, and how many lava pools lie at its bottom. */
-export const GEMS = 6;
-export const LAVA_POOLS = 4;
-/** Every this many seconds each loose block with air under it falls one tile: the twist. */
-export const FALL_EVERY = 0.12;
+export const WORLD_SIZE = 64;
+export const MIRROR_PLANE = 63;
+export const CHUNK_SIZE = 16;
+export const VOID_FLOOR = -24;
 
+/** Block ids. 0 is air, everything else is a solid the player can mine. */
 export const AIR = 0;
-export const GRASS = 1;
-export const DIRT = 2;
-export const STONE = 3;
-export const SAND = 4;
-export const GEM = 5;
-export const LAVA = 6;
-export const BEDROCK = 7;
+export const STONE = 1;        // deep underground rock (was DEEPROCK)
+export const DIRT = 2;         // subsoil (was CLAY)
+export const GRASS = 3;        // surface (was MOSS)
+export const SUNSTONE = 4;     // collectible sunstone (was EMBER)
+export const PALE = 5;         // decorative stone veins
+export const WOOD = 6;         // tree trunks
+export const LEAVES = 7;       // tree canopy
+export const SAND = 8;         // beaches
+export const IRON = 9;         // iron ore
+export const CRYSTAL = 10;     // crystal caves
+export const GLOWSHROOM = 11;  // glowshrooms on underside
 
-/** Each block kind: its name, its flat colour, whether it is solid, and whether it falls when nothing holds it. */
-export const BLOCKS = [
-  { name: 'Air', color: null, solid: false, loose: false },
-  { name: 'Grass', color: '#4f9a3a', solid: true, loose: false },
-  { name: 'Dirt', color: '#8a5a36', solid: true, loose: false },
-  { name: 'Stone', color: '#7b7f87', solid: true, loose: false },
-  { name: 'Sand', color: '#d8c27a', solid: true, loose: true },
-  { name: 'Gem', color: '#43d1e0', solid: true, loose: false },
-  { name: 'Lava', color: '#e2541c', solid: false, loose: false },
-  { name: 'Bedrock', color: '#2c2d33', solid: true, loose: false },
-];
+/** Block definitions with face colours, read by the mesher to paint each face + swatch. */
+export const BLOCKS = {
+  [STONE]:     { name: 'Stone',      faces: { top: 0x4b4266, side: 0x3d3559, bottom: 0x312b4b } },
+  [DIRT]:      { name: 'Dirt',       faces: { top: 0xf0c294, side: 0xdda771, bottom: 0xb88254 } },
+  [GRASS]:     { name: 'Grass',      faces: { top: 0x7becbd, side: 0x4a9d80, bottom: 0x36765f } },
+  [SUNSTONE]:  { name: 'Sunstone',   faces: { top: 0xffe6a1, side: 0xff9f5f, bottom: 0xff5f86 }, sunstone: true },
+  [PALE]:      { name: 'Pale',       faces: { top: 0xe8edf9, side: 0xccd5e6, bottom: 0xaab4cb } },
+  [WOOD]:      { name: 'Wood',       faces: { top: 0x8b6f47, side: 0x6b4f2f, bottom: 0x5a3f25 } },
+  [LEAVES]:    { name: 'Leaves',     faces: { top: 0x5a9e4b, side: 0x3d7a35, bottom: 0x2d5e28 } },
+  [SAND]:      { name: 'Sand',       faces: { top: 0xe8d5a8, side: 0xd4be8a, bottom: 0xc0a870 } },
+  [IRON]:      { name: 'Iron',       faces: { top: 0x8a8a8a, side: 0x6a6a6a, bottom: 0x5a5a5a } },
+  [CRYSTAL]:   { name: 'Crystal',    faces: { top: 0x88ddff, side: 0x66bbdd, bottom: 0x4499bb } },
+  [GLOWSHROOM]: { name: 'Glowshroom', faces: { top: 0xff88cc, side: 0xff66aa, bottom: 0xff4488 } },
+};
 
-/** The blocks the player can place, in hotbar order (keys 1 to 3); grass digs out as dirt. */
-export const HOTBAR = [DIRT, SAND, STONE];
+/** Blocks the player can put down, in hotbar order (1-6). */
+export const HOTBAR = [GRASS, DIRT, STONE, WOOD, LEAVES, SAND];
 
-export const PLAYER = { width: 0.75, height: 1.7, speed: 6, jump: 11.5, gravity: 32, reach: 4.5 };
-export const BEST_KEY = 'pocket-quarry-best';
+/** The block a fresh island's crust is made of. */
+export const CRUST_BLOCKS = [GRASS, DIRT];
+
+export const PLAYER = {
+  width: 0.62,
+  height: 1.8,
+  eyeAboveCentre: 0.72,
+  speed: 5.4,
+  airControl: 0.55,
+  jump: 8.7,
+  gravity: 27,
+  terminal: 44,
+  reach: 6.2,
+  breakCooldown: 0.13,
+  placeCooldown: 0.16,
+};
+
+export const FLIP = {
+  duration: 0.42,
+  launch: 3.4,
+  cooldown: 0.35,
+};
+
+export const SHARD_COUNT = 12;
+export const SKY = { top: 0x171a3a, horizon: 0x6a4a7a, haze: 0xc7798f };
