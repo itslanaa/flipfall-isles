@@ -79,7 +79,7 @@ export class Sound {
     this.noise({ dur: 0.3, freq: 900, q: 0.6, gain: 0.18 });
   }
 
-  ember() {
+  sunstone() {
     [660, 880, 1180].forEach((freq, i) => {
       this.tone({ freq, dur: 0.22, type: 'sine', gain: 0.2, delay: i * 0.06 });
     });

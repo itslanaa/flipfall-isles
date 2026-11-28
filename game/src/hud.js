@@ -23,6 +23,7 @@ export class Hud {
       best: $('bestScore'),
       shards: $('shardCount'),
       shardTotal: $('shardTotal'),
+      heartsDisplay: $('heartsDisplay'),
       clock: $('clock'),
       gravity: $('gravityText'),
       gravityWrap: $('gravityFlag'),
@@ -34,9 +35,13 @@ export class Hud {
       endBest: $('endBest'),
       endPlaced: $('endPlaced'),
       flash: $('flash'),
+      gameover: $('gameover'),
+      goTime: $('goTime'),
+      goShards: $('goShards'),
     };
     this.toastTimer = 0;
     this.cache = {};
+    this.maxHearts = 3;
     this.buildHotbar();
     this.setShards(0, 0);
   }
@@ -87,6 +92,14 @@ export class Hud {
     this.el.shardTotal.textContent = String(total);
   }
 
+  setHearts(count) {
+    const displayed = Math.max(0, Math.min(this.maxHearts, count));
+    const hearts = '♥'.repeat(displayed) + '♡'.repeat(this.maxHearts - displayed);
+    if (this.cache.hearts === hearts) return;
+    this.cache.hearts = hearts;
+    this.el.heartsDisplay.textContent = hearts;
+  }
+
   setClock(seconds) {
     const text = formatTime(seconds);
     if (this.cache.clock === text) return;
@@ -132,5 +145,16 @@ export class Hud {
 
   hideEnd() {
     this.el.end.classList.remove('on');
+  }
+
+  showGameOver(time, taken, total) {
+    this.el.goTime.textContent = formatTime(time);
+    this.el.goShards.textContent = `${taken} / ${total}`;
+    this.el.gameover.style.display = 'flex';
+    this.hideHud();
+  }
+
+  hideGameOver() {
+    this.el.gameover.style.display = 'none';
   }
 }

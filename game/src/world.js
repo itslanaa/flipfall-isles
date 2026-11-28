@@ -2,7 +2,8 @@
 // uses to pick a block. Purely data — no three.js, no DOM.
 
 import {
-  AIR, BLOCKS, CLAY, DEEPROCK, EMBER, MIRROR_PLANE, MOSS, PALE, SHARD_COUNT, WORLD_SIZE,
+  AIR, BLOCKS, CRYSTAL, DIRT, GLOWSHROOM, GRASS, IRON, LEAVES, MIRROR_PLANE, PALE,
+  SAND, SHARD_COUNT, STONE, SUNSTONE, WOOD, WORLD_SIZE,
 } from './config.js';
 import { fbm2, hash3, seededRandom } from './random.js';
 
@@ -17,7 +18,7 @@ export class World {
     /** Column heights of the lower island, -1 where there is no ground. */
     this.heights = new Int16Array(WORLD_SIZE * WORLD_SIZE).fill(-1);
     /** @type {{x:number,y:number,z:number,taken:boolean}[]} */
-    this.embers = [];
+    this.sunstones = [];
     /** Landmarks in the void between the islands: {cx, cy, cz}. */
     this.rocks = [];
     /** Chunk keys whose mesh is stale; render drains this. */
@@ -76,16 +77,18 @@ export class World {
   generate() {
     this.data.fill(AIR);
     this.heights.fill(-1);
-    this.embers.length = 0;
+    this.sunstones.length = 0;
     this.rocks.length = 0;
     this.dirty.clear();
 
     const rng = seededRandom(this.seed * 2654435761 + 97);
     this.buildLowerIsland(rng);
+    this.treesAndOres(rng);
     this.mirrorIsland();
     this.wearTunnels(rng);
     this.scatterRocks(rng);
-    this.placeEmbers(rng);
+    this.placeSunstones(rng);
+    this.crystalsAndGlowshrooms(rng);
     this.findSpawn();
     this.dirty.clear();
   }
@@ -124,12 +127,12 @@ export class World {
         const depth = Math.max(1, Math.round(1.5 + 9 * inward));
         for (let y = h - depth + 1; y <= h; y++) {
           if (y < 0) continue;
-          let id = DEEPROCK;
+          let id = STONE;
           if (y === h) {
             const crust = fbm2(x * 0.15 + 3.1, z * 0.15 - 7.4, (this.seed % 523) + 63);
-            id = crust > 0.47 ? MOSS : CLAY;
+            id = crust > 0.47 ? GRASS : DIRT;
           } else if (y > h - 3) {
-            id = CLAY;
+            id = DIRT;
           }
           this.data[this.idx(x, y, z)] = id;
         }
@@ -162,7 +165,7 @@ export class World {
         for (let ox = -spread; ox <= spread; ox++) {
           for (let oz = -spread; oz <= spread; oz++) {
             if (spread === 1 && ox !== 0 && oz !== 0) continue;
-            const id = k === tall ? MOSS : k >= tall - 1 ? CLAY : DEEPROCK;
+            const id = k === tall ? GRASS : k >= tall - 1 ? DIRT : STONE;
             this.data[this.idx(x + ox, h + k, z + oz)] = id;
           }
         }
@@ -231,7 +234,7 @@ export class World {
           for (let x = Math.floor(cx - rx - 1); x <= Math.ceil(cx + rx + 1); x++) {
             const q = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2;
             if (q > 1) continue;
-            const id = q > 0.55 && hash3(x, y, z, this.seed + 7) > 0.45 ? MOSS : PALE;
+            const id = q > 0.55 && hash3(x, y, z, this.seed + 7) > 0.45 ? GRASS : PALE;
             this.set(x, y, z, id);
           }
         }
@@ -249,29 +252,106 @@ export class World {
     return -1;
   }
 
-  placeEmbers(rng) {
-    const half = SHARD_COUNT / 2;
-    const taken = new Set();
-    for (let i = 0; i < half * 2; i++) {
-      const upper = i >= half;
-      let placed = false;
-      for (let tries = 0; tries < 60 && !placed; tries++) {
-        const a = rng() * TAU;
-        const r = 5 + rng() * 9;
-        const x = Math.round(this.centre + Math.cos(a) * r);
-        const z = Math.round(this.centre + Math.sin(a) * r);
-        if (x < 1 || z < 1 || x >= this.size - 1 || z >= this.size - 1) continue;
-        if (taken.has(`${x},${z}`) || !this.solid(x, upper ? 52 : 9, z)) continue;
-        const y = upper ? this.upperUnderside(x, z) : this.lowerSurface(x, z);
-        if (y < 2) continue;
-        // Keep at least a 2x2 patch of crust around the shard, so it reads as embedded.
-        this.set(x, y, z, EMBER);
-        taken.add(`${x},${z}`);
-        this.embers.push({ x, y, z, taken: false });
-        placed = true;
+    placeSunstones(rng) {
+      const half = SHARD_COUNT / 2;
+      const taken = new Set();
+      for (let i = 0; i < half * 2; i++) {
+        const upper = i >= half;
+        let placed = false;
+        for (let tries = 0; tries < 60 && !placed; tries++) {
+          const a = rng() * TAU;
+          const r = 5 + rng() * 9;
+          const x = Math.round(this.centre + Math.cos(a) * r);
+          const z = Math.round(this.centre + Math.sin(a) * r);
+          if (x < 1 || z < 1 || x >= this.size - 1 || z >= this.size - 1) continue;
+          if (taken.has(`${x},${z}`) || !this.solid(x, upper ? 52 : 9, z)) continue;
+          const y = upper ? this.upperUnderside(x, z) : this.lowerSurface(x, z);
+          if (y < 2) continue;
+          // Keep at least a 2x2 patch of crust around the shard, so it reads as embedded.
+          this.set(x, y, z, SUNSTONE);
+          taken.add(`${x},${z}`);
+          this.sunstones.push({ x, y, z, taken: false });
+          placed = true;
+        }
       }
     }
-  }
+
+    /** Saplings for trees on the lower island surface. */
+    treesAndOres(rng) {
+      for (let i = 0; i < 14; i++) {
+        const angle = rng() * TAU;
+        const radius = 3 + rng() * 10;
+        const x = Math.round(this.centre + Math.cos(angle) * radius);
+        const z = Math.round(this.centre + Math.sin(angle) * radius);
+        const h = this.lowerSurface(x, z);
+        if (h < 4 || h > 16) continue;
+        if (this.get(x, h + 1, z) !== AIR) continue;
+        const tall = 3 + Math.floor(rng() * 3);
+        for (let k = 0; k < tall; k++) {
+          this.set(x, h + 1 + k, z, WOOD);
+        }
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dy === 0 && dz === 0) continue;
+              const lx = x + dx, ly = h + tall + dy, lz = z + dz;
+              if (ly < h + 1 || ly > h + tall + 1) continue;
+              if (Math.abs(dx) + Math.abs(dz) > 1 && dy === -1) continue;
+              if (this.get(lx, ly, lz) === AIR) this.set(lx, ly, lz, LEAVES);
+            }
+          }
+        }
+      }
+      // Iron ore veins underground, near the core.
+      for (let i = 0; i < 22; i++) {
+        const x = Math.floor(rng() * WORLD_SIZE);
+        const z = Math.floor(rng() * WORLD_SIZE);
+        const h = this.lowerSurface(x, z);
+        if (h < 3) continue;
+        const oy = Math.floor(h - 4 - rng() * 8);
+        if (oy < 1) continue;
+        for (let k = 0; k < 4; k++) {
+          const ox = Math.floor(rng() * 3) - 1;
+          const oz = Math.floor(rng() * 3) - 1;
+          const yy = oy + Math.floor(rng() * 3) - 1;
+          if (yy < 1) continue;
+          if (this.get(x + ox, yy, z + oz) === AIR) this.set(x + ox, yy, z + oz, AIR);
+          else if (this.get(x + ox, yy, z + oz) === STONE) this.set(x + ox, yy, z + oz, IRON);
+        }
+      }
+    }
+
+    /** Crystal caves in air pockets on the ceiling island, and glowshrooms on its underside. */
+    crystalsAndGlowshrooms(rng) {
+      for (let i = 0; i < 10; i++) {
+        const angle = rng() * TAU;
+        const radius = 4 + rng() * 11;
+        const x = Math.round(this.centre + Math.cos(angle) * radius);
+        const z = Math.round(this.centre + Math.sin(angle) * radius);
+        let top = this.upperUnderside(x, z, 20);
+        if (top < 30) continue;
+        const cy = top - 1 - Math.floor(rng() * 4);
+        if (cy < 20) continue;
+        for (let k = 0; k < 5; k++) {
+          const ox = Math.floor(rng() * 5) - 2;
+          const oz = Math.floor(rng() * 5) - 2;
+          const yy = cy - Math.floor(rng() * 3);
+          if (yy < 18) continue;
+          const id = this.get(x + ox, yy, z + oz);
+          if (id === AIR || id === STONE) this.set(x + ox, yy, z + oz, CRYSTAL);
+        }
+      }
+      for (let i = 0; i < 16; i++) {
+        const angle = rng() * TAU;
+        const radius = 5 + rng() * 10;
+        const x = Math.round(this.centre + Math.cos(angle) * radius);
+        const z = Math.round(this.centre + Math.sin(angle) * radius);
+        const top = this.upperUnderside(x, z, 20);
+        if (top < 28) continue;
+        if (this.get(x, top - 1, z) !== AIR) continue;
+        this.set(x, top - 1, z, GLOWSHROOM);
+      }
+    }
 
   /**
    * Spawn on the island's highest open column near the middle, so the first frame looks out
@@ -299,14 +379,14 @@ export class World {
 
   // ---- queries ----------------------------------------------------------------------------
 
-  embersLeft() {
+  sunstonesLeft() {
     let n = 0;
-    for (const e of this.embers) if (!e.taken) n += 1;
+    for (const e of this.sunstones) if (!e.taken) n += 1;
     return n;
   }
 
-  emberAt(x, y, z) {
-    return this.embers.find((e) => !e.taken && e.x === x && e.y === y && e.z === z) ?? null;
+  sunstoneAt(x, y, z) {
+    return this.sunstones.find((e) => !e.taken && e.x === x && e.y === y && e.z === z) ?? null;
   }
 
   /** Stand-in for the player: true when any block in this box is solid. */

@@ -2,7 +2,7 @@
 // the camera, when the clock runs, and what a click does in each state.
 
 import {
-  AIR, BLOCKS, CLAY, EMBER, FLIP, HOTBAR, PALE, PLAYER, SHARD_COUNT,
+  AIR, BLOCKS, DIRT, FLIP, HOTBAR, PALE, PLAYER, SHARD_COUNT, SUNSTONE,
 } from './config.js';
 import { World } from './world.js';
 import { Player } from './player.js';
@@ -27,6 +27,9 @@ const flip = new GravityFlip();
 const hud = new Hud();
 const sound = new Sound();
 
+const maxHealth = 3;
+let currentHealth = maxHealth;
+
 const run = {
   mode: 'title',       // title | playing | won
   elapsed: 0,
@@ -42,7 +45,7 @@ const run = {
 };
 
 const pristine = world.data.slice();
-const pristineEmbers = world.embers.map((e) => ({ x: e.x, y: e.y, z: e.z }));
+const pristineSunstones = world.sunstones.map((e) => ({ x: e.x, y: e.y, z: e.z }));
 
 const input = new Input(canvas, {
   onLockChange: (locked) => {
@@ -81,10 +84,10 @@ function saveBest(seconds) {
 
 function resetWorld() {
   world.data.set(pristine);
-  world.embers = pristineEmbers.map((e) => ({ ...e, taken: false }));
+  world.sunstones = pristineSunstones.map((e) => ({ ...e, taken: false }));
   world.dirty.clear();
   view.rebuildAll();
-  view.syncEmbers(world.embers);
+  view.syncSunstones(world.sunstones);
 }
 
 function selectBlock(index) {
@@ -110,7 +113,8 @@ function startRun() {
   hud.showPause(false);
   hud.setGravity('Down');
   hud.setClock(0);
-  hud.setShards(0, world.embers.length);
+  hud.setShards(0, world.sunstones.length);
+  hud.setHearts(currentHealth);
   input.lock();
 }
 
@@ -120,16 +124,16 @@ function restartRun() {
   hud.toast('New isles, new fall', 1400);
 }
 
-function takeEmber(block) {
-  const ember = world.emberAt(block.x, block.y, block.z);
-  if (!ember) return false;
-  ember.taken = true;
-  view.syncEmbers(world.embers);
+function takeSunstone(block) {
+  const sunstone = world.sunstoneAt(block.x, block.y, block.z);
+  if (!sunstone) return false;
+  sunstone.taken = true;
+  view.syncSunstones(world.sunstones);
   hud.flash();
-  sound.ember();
-  const left = world.embersLeft();
-  hud.setShards(world.embers.length - left, world.embers.length);
-  hud.toast(left === 0 ? 'Every shard is yours' : `${left} ember${left === 1 ? '' : 's'} to go`);
+  sound.sunstone();
+  const left = world.sunstonesLeft();
+  hud.setShards(world.sunstones.length - left, world.sunstones.length);
+  hud.toast(left === 0 ? 'Every shard is yours' : `${left} sunstone${left === 1 ? '' : 's'} to go`);
   if (left === 0) finishRun();
   return true;
 }
@@ -159,7 +163,7 @@ function mine() {
   world.set(t.x, t.y, t.z, AIR);
   view.burst(t.x, t.y, t.z, hex, 12);
   sound.dig();
-  takeEmber(t);
+  takeSunstone(t);
 }
 
 function place() {
@@ -258,11 +262,21 @@ function updatePlaying(dt) {
   }
 
   if (player.inVoid()) {
+    currentHealth -= 1;
+    if (currentHealth <= 0) {
+      sound.thud();
+      hud.showGameOver(run.elapsed, world.sunstones.length - world.sunstonesLeft(), world.sunstones.length);
+      run.mode = 'gameover';
+      input.unlock();
+      hud.toast('Crumbled to dust', 2200);
+      return;
+    }
     player.respawn();
     flip.reset();
     hud.setGravity('Down');
     sound.thud();
     hud.toast('The void hands you back', 1400);
+    hud.setHearts(currentHealth);
   }
 
   run.elapsed += dt;
@@ -284,7 +298,8 @@ function updatePlaying(dt) {
       run.placeTimer = PLAYER.placeCooldown;
     }
   }
-  hud.setShards(world.embers.length - world.embersLeft(), world.embers.length);
+  hud.setShards(world.sunstones.length - world.sunstonesLeft(), world.sunstones.length);
+  hud.setHearts(currentHealth);
 }
 
 let last = performance.now();
@@ -333,13 +348,13 @@ document.getElementById('pause').addEventListener('click', () => {
 addEventListener('keydown', (e) => {
   if (e.code !== 'Enter') return;
   if (run.mode === 'title') startRun();
-  else if (run.mode === 'won') restartRun();
+  else if (run.mode === 'won' || run.mode === 'gameover') restartRun();
 });
 
 hud.setShards(0, SHARD_COUNT);
 hud.showTitle(run.best);
 view.queueAllChunks();
-view.syncEmbers(world.embers);
+view.syncSunstones(world.sunstones);
 
 // ---- screenshot scenes --------------------------------------------------------------------
 
@@ -468,15 +483,15 @@ function stageShot() {
     run.elapsed = 64;
     hud.setClock(run.elapsed);
     let banked = 0;
-    for (const e of world.embers) {
+    for (const e of world.sunstones) {
       if (banked >= 3) break;
-      world.set(e.x, e.y, e.z, CLAY);
+      world.set(e.x, e.y, e.z, DIRT);
       e.taken = true;
       banked += 1;
     }
     view.rebuildAll();
-    view.syncEmbers(world.embers);
-    hud.setShards(banked, world.embers.length);
+    view.syncSunstones(world.sunstones);
+    hud.setShards(banked, world.sunstones.length);
   } else if (shot === 'play' || shot === 'end') {
     run.mode = shot === 'end' ? 'won' : 'playing';
     hud.hideTitle();
@@ -499,21 +514,21 @@ function stageShot() {
       const g = standingTop(gx, gz);
       if (g < 1) continue;
       for (let k = 1; k <= Math.min(i, 1) + 1; k++) {
-        world.set(gx, g + k, gz, k > 1 ? PALE : CLAY);
+        world.set(gx, g + k, gz, k > 1 ? PALE : DIRT);
       }
     }
 
     // Shards already banked, and one planted ahead so its glow reads in the shot.
     let taken = 0;
-    const want = shot === 'end' ? world.embers.length : 3;
-    for (const e of world.embers) {
+    const want = shot === 'end' ? world.sunstones.length : 3;
+    for (const e of world.sunstones) {
       if (taken >= want) break;
-      world.set(e.x, e.y, e.z, CLAY);
+      world.set(e.x, e.y, e.z, DIRT);
       e.taken = true;
       taken += 1;
     }
     if (shot === 'play') {
-      const spare = world.embers.find((e) => !e.taken);
+      const spare = world.sunstones.find((e) => !e.taken);
       const ex = sx + Math.round(fx * 9 + rx * 3);
       const ez = sz + Math.round(fz * 9 + rz * 3);
       const eg = standingTop(ex, ez);
@@ -521,13 +536,13 @@ function stageShot() {
         spare.x = ex;
         spare.y = eg + 1;
         spare.z = ez;
-        world.set(ex, eg + 1, ez, EMBER);
+        world.set(ex, eg + 1, ez, SUNSTONE);
       }
     }
 
     view.rebuildAll();
-    view.syncEmbers(world.embers);
-    hud.setShards(taken, world.embers.length);
+    view.syncSunstones(world.sunstones);
+    hud.setShards(taken, world.sunstones.length);
 
     if (shot === 'end') {
       run.elapsed = 104;

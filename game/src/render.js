@@ -81,7 +81,7 @@ export class GameRenderer {
     this.buildSky();
     this.buildHighlight();
     this.buildParticles();
-    this.emberSprites = new Map();
+    this.sunstoneSprites = new Map();
     this.resolveSize();
   }
 
@@ -126,7 +126,7 @@ export class GameRenderer {
     // A soft sun pinned to the dome, in the direction the key light comes from.
     const dir = new THREE.Vector3(0.7, 0.3, 0.45).normalize().multiplyScalar(322);
     const sunMat = new THREE.SpriteMaterial({
-      map: this.emberTexture(), color: 0xffe0bd, transparent: true, opacity: 0.75,
+      map: this.sunstoneTexture(), color: 0xffe0bd, transparent: true, opacity: 0.75,
       depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     });
     this.sunSprite = new THREE.Sprite(sunMat);
@@ -279,7 +279,7 @@ export class GameRenderer {
 
   // ---- ember halos ------------------------------------------------------------------------
 
-  emberTexture() {
+  sunstoneTexture() {
     if (this._emberTex) return this._emberTex;
     const size = 64;
     const canvas = document.createElement('canvas');
@@ -296,16 +296,16 @@ export class GameRenderer {
     return this._emberTex;
   }
 
-  syncEmbers(embers) {
-    const tex = this.emberTexture();
+  syncSunstones(embers) {
+    const tex = this.sunstoneTexture();
     for (const e of embers) {
       const key = `${e.x},${e.y},${e.z}`;
-      const existing = this.emberSprites.get(key);
+      const existing = this.sunstoneSprites.get(key);
       if (e.taken) {
         if (existing) {
           this.scene.remove(existing);
           existing.material.dispose();
-          this.emberSprites.delete(key);
+          this.sunstoneSprites.delete(key);
         }
         continue;
       }
@@ -318,7 +318,7 @@ export class GameRenderer {
       sprite.scale.setScalar(1.9);
       sprite.position.set(e.x + 0.5, e.y + 0.5, e.z + 0.5);
       this.scene.add(sprite);
-      this.emberSprites.set(key, sprite);
+      this.sunstoneSprites.set(key, sprite);
     }
   }
 
@@ -407,7 +407,7 @@ export class GameRenderer {
     }
 
     let pulse = 0;
-    for (const sprite of this.emberSprites.values()) {
+    for (const sprite of this.sunstoneSprites.values()) {
       pulse += 0.0012;
       sprite.material.opacity = 0.62 + Math.sin(this.elapsed * 2.6 + sprite.position.x) * 0.18;
       sprite.scale.setScalar(1.8 + Math.sin(this.elapsed * 2.2 + sprite.position.z) * 0.12);
