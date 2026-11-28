@@ -1,0 +1,421 @@
+// Everything three.js: the chunk meshes with baked ambient occlusion, the sky dome, block
+// picking highlight, ember halos and the little debris burst when a block breaks.
+
+import * as THREE from '../vendor/three.module.min.js';
+import { AIR, BLOCKS, CHUNK_SIZE, MIRROR_PLANE, SKY, WORLD_SIZE } from './config.js';
+import { hash3 } from './random.js';
+
+const CHUNKS_PER_AXIS = WORLD_SIZE / CHUNK_SIZE;
+
+/**
+ * Each face: its normal, its two in-plane axes, which palette face it shows and how much
+ * skylight it catches. Corners are generated from the tangents so winding can be checked.
+ */
+const FACE_DEFS = [
+  { normal: [1, 0, 0], ta: [0, 0, 1], tb: [0, 1, 0], palette: 'side', shade: 0.84 },
+  { normal: [-1, 0, 0], ta: [0, 0, 1], tb: [0, 1, 0], palette: 'side', shade: 0.84 },
+  { normal: [0, 1, 0], ta: [1, 0, 0], tb: [0, 0, 1], palette: 'top', shade: 1.0 },
+  { normal: [0, -1, 0], ta: [1, 0, 0], tb: [0, 0, 1], palette: 'bottom', shade: 0.7 },
+  { normal: [0, 0, 1], ta: [1, 0, 0], tb: [0, 1, 0], palette: 'side', shade: 0.94 },
+  { normal: [0, 0, -1], ta: [1, 0, 0], tb: [0, 1, 0], palette: 'side', shade: 0.94 },
+];
+
+const QUAD_UV = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+
+// Work out, once, the corner offsets and the triangle order that faces outward.
+for (const def of FACE_DEFS) {
+  const [nx, ny, nz] = def.normal;
+  const [ax, ay, az] = def.ta;
+  const [bx, by, bz] = def.tb;
+  def.corners = QUAD_UV.map(([u, v]) => [
+    nx * 0.5 + ax * u * 0.5 + bx * v * 0.5 + 0.5,
+    ny * 0.5 + ay * u * 0.5 + by * v * 0.5 + 0.5,
+    nz * 0.5 + az * u * 0.5 + bz * v * 0.5 + 0.5,
+  ]);
+  def.uvs = QUAD_UV;
+  const p0 = def.corners[0];
+  const p1 = def.corners[1];
+  const p2 = def.corners[2];
+  const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+  const e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+  const cx = e1[1] * e2[2] - e1[2] * e2[1];
+  const cy = e1[2] * e2[0] - e1[0] * e2[2];
+  const cz = e1[0] * e2[1] - e1[1] * e2[0];
+  const outward = cx * nx + cy * ny + cz * nz > 0;
+  def.order = outward ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+}
+
+const aoCurve = (side1, side2, corner) => {
+  if (side1 && side2) return 0.56;
+  return 1 - (side1 ? 0.17 : 0) - (side2 ? 0.17 : 0) - (corner ? 0.08 : 0);
+};
+
+const PALETTE_LINEAR = new Map();
+function faceColour(id, face, jitter) {
+  const key = `${id}:${face}`;
+  let base = PALETTE_LINEAR.get(key);
+  if (!base) {
+    base = new THREE.Color(BLOCKS[id].faces[face]);
+    PALETTE_LINEAR.set(key, base);
+  }
+  return base.clone().multiplyScalar(jitter);
+}
+
+export class GameRenderer {
+  constructor(canvas, world) {
+    this.world = world;
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setClearColor(0x0b0d1c, 1);
+
+    this.scene = new THREE.Scene();
+    this.scene.fog = new THREE.FogExp2(SKY.haze, 0.0052);
+    this.camera = new THREE.PerspectiveCamera(85, 1, 0.06, 520);
+
+    this.chunkMeshes = new Map();
+    this.pending = [];
+    this.elapsed = 0;
+
+    this.buildLights();
+    this.buildSky();
+    this.buildHighlight();
+    this.buildParticles();
+    this.emberSprites = new Map();
+    this.resolveSize();
+  }
+
+  // ---- scene furniture --------------------------------------------------------------------
+
+  buildLights() {
+    const hemi = new THREE.HemisphereLight(0xb9c8ff, 0x7a5f7a, 1.15);
+    this.scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xffd9b8, 1.15);
+    sun.position.set(0.7, 1, 0.45).multiplyScalar(90);
+    this.scene.add(sun);
+    // Under-light: the ceiling island is lit from below by the haze in the gap.
+    const under = new THREE.DirectionalLight(0xa6a4ff, 0.95);
+    under.position.set(-0.4, -1, -0.6).multiplyScalar(80);
+    this.scene.add(under);
+    this.sun = sun;
+  }
+
+  buildSky() {
+    const geo = new THREE.SphereGeometry(340, 24, 16);
+    const pos = geo.attributes.position;
+    const colours = new Float32Array(pos.count * 3);
+    const top = new THREE.Color(SKY.top);
+    const horizon = new THREE.Color(SKY.horizon);
+    const haze = new THREE.Color(SKY.haze);
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const t = (pos.getY(i) / 340 + 1) / 2; // 0 bottom, 1 top
+      if (t > 0.5) c.copy(horizon).lerp(top, Math.min(1, (t - 0.5) * 2.4));
+      else c.copy(haze).lerp(horizon, Math.min(1, t * 2.6));
+      colours[i * 3] = c.r;
+      colours[i * 3 + 1] = c.g;
+      colours[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+    const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false });
+    this.sky = new THREE.Mesh(geo, mat);
+    this.sky.frustumCulled = false;
+    this.scene.add(this.sky);
+
+    // A soft sun pinned to the dome, in the direction the key light comes from.
+    const dir = new THREE.Vector3(0.7, 0.3, 0.45).normalize().multiplyScalar(322);
+    const sunMat = new THREE.SpriteMaterial({
+      map: this.emberTexture(), color: 0xffe0bd, transparent: true, opacity: 0.75,
+      depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    });
+    this.sunSprite = new THREE.Sprite(sunMat);
+    this.sunSprite.position.copy(dir);
+    this.sunSprite.scale.setScalar(120);
+    this.sky.add(this.sunSprite);
+  }
+
+  buildHighlight() {
+    const box = new THREE.BoxGeometry(1.002, 1.002, 1.002);
+    const edges = new THREE.EdgesGeometry(box);
+    const mat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthTest: true });
+    this.highlightMesh = new THREE.LineSegments(edges, mat);
+    this.highlightMesh.visible = false;
+    this.scene.add(this.highlightMesh);
+  }
+
+  buildParticles() {
+    const count = 220;
+    this.particleCount = count;
+    this.particlePositions = new Float32Array(count * 3);
+    this.particleColours = new Float32Array(count * 3);
+    this.particles = Array.from({ length: count }, () => ({
+      life: 0, maxLife: 1, vx: 0, vy: 0, vz: 0, x: 0, y: 0, z: 0,
+    }));
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.particlePositions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(this.particleColours, 3));
+    const mat = new THREE.PointsMaterial({ size: 0.14, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false });
+    this.particleMesh = new THREE.Points(geo, mat);
+    this.particleMesh.frustumCulled = false;
+    this.scene.add(this.particleMesh);
+    this.particleCursor = 0;
+  }
+
+  // ---- chunk meshing ----------------------------------------------------------------------
+
+  queueAllChunks() {
+    this.pending = [];
+    for (let cy = 0; cy < CHUNKS_PER_AXIS; cy++) {
+      for (let cz = 0; cz < CHUNKS_PER_AXIS; cz++) {
+        for (let cx = 0; cx < CHUNKS_PER_AXIS; cx++) {
+          this.pending.push(`${cx},${cy},${cz}`);
+        }
+      }
+    }
+    // Nearest first would be nicer; a simple sort by height reads well as it fills in.
+    this.pending.sort((a, b) => a.localeCompare(b));
+  }
+
+  buildChunk(key) {
+    const [cx, cy, cz] = key.split(',').map(Number);
+    const world = this.world;
+    const x0 = cx * CHUNK_SIZE;
+    const y0 = cy * CHUNK_SIZE;
+    const z0 = cz * CHUNK_SIZE;
+
+    const positions = [];
+    const normals = [];
+    const colours = [];
+
+    for (let y = y0; y < y0 + CHUNK_SIZE; y++) {
+      for (let z = z0; z < z0 + CHUNK_SIZE; z++) {
+        for (let x = x0; x < x0 + CHUNK_SIZE; x++) {
+          const id = world.get(x, y, z);
+          if (id === AIR) continue;
+          const block = BLOCKS[id];
+          if (!block) continue;
+          const jitter = 0.93 + hash3(x, y, z, 977) * 0.14;
+          // The ceiling island is the lower one turned over: what faces the void is its crust,
+          // so its top and bottom palette entries swap. That is why it does not read as a slab.
+          const overhead = y > MIRROR_PLANE / 2;
+
+          for (let f = 0; f < 6; f++) {
+            const def = FACE_DEFS[f];
+            const [nx, ny, nz] = def.normal;
+            if (world.get(x + nx, y + ny, z + nz) !== AIR) continue;
+
+            let palette = def.palette;
+            if (overhead && (palette === 'top' || palette === 'bottom')) {
+              palette = palette === 'top' ? 'bottom' : 'top';
+            }
+            const colour = faceColour(id, palette, jitter);
+            const [ax, ay, az] = def.ta;
+            const [bx, by, bz] = def.tb;
+
+            const shades = def.corners.map((_, i) => {
+              const u = def.uvs[i][0];
+              const v = def.uvs[i][1];
+              const s1 = world.get(x + nx + ax * u, y + ny + ay * u, z + nz + az * u) !== AIR ? 1 : 0;
+              const s2 = world.get(x + nx + bx * v, y + ny + by * v, z + nz + bz * v) !== AIR ? 1 : 0;
+              const cr = world.get(x + nx + ax * u + bx * v, y + ny + ay * u + by * v, z + nz + az * u + bz * v) !== AIR ? 1 : 0;
+              return def.shade * aoCurve(s1, s2, cr);
+            });
+
+            for (const idx of def.order) {
+              const c = def.corners[idx];
+              positions.push(x + c[0], y + c[1], z + c[2]);
+              normals.push(nx, ny, nz);
+              const s = shades[idx];
+              colours.push(colour.r * s, colour.g * s, colour.b * s);
+            }
+          }
+        }
+      }
+    }
+
+    const existing = this.chunkMeshes.get(key);
+    if (existing) {
+      this.scene.remove(existing);
+      existing.geometry.dispose();
+    }
+    if (positions.length === 0) {
+      this.chunkMeshes.delete(key);
+      return;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+    geo.computeBoundingSphere();
+
+    if (!this.blockMaterial) {
+      this.blockMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
+    }
+    const mesh = new THREE.Mesh(geo, this.blockMaterial);
+    mesh.frustumCulled = true;
+    this.scene.add(mesh);
+    this.chunkMeshes.set(key, mesh);
+  }
+
+  rebuildAll() {
+    for (const mesh of this.chunkMeshes.values()) {
+      this.scene.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    this.chunkMeshes.clear();
+    this.queueAllChunks();
+    this.flushPending(9999);
+  }
+
+  flushPending(limit) {
+    let n = 0;
+    while (this.pending.length > 0 && n < limit) {
+      this.buildChunk(this.pending.shift());
+      n += 1;
+    }
+  }
+
+  // ---- ember halos ------------------------------------------------------------------------
+
+  emberTexture() {
+    if (this._emberTex) return this._emberTex;
+    const size = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const g = ctx.createRadialGradient(size / 2, size / 2, 1, size / 2, size / 2, size / 2);
+    g.addColorStop(0, 'rgba(255, 214, 160, 0.95)');
+    g.addColorStop(0.35, 'rgba(255, 156, 108, 0.45)');
+    g.addColorStop(1, 'rgba(255, 120, 160, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    this._emberTex = new THREE.CanvasTexture(canvas);
+    return this._emberTex;
+  }
+
+  syncEmbers(embers) {
+    const tex = this.emberTexture();
+    for (const e of embers) {
+      const key = `${e.x},${e.y},${e.z}`;
+      const existing = this.emberSprites.get(key);
+      if (e.taken) {
+        if (existing) {
+          this.scene.remove(existing);
+          existing.material.dispose();
+          this.emberSprites.delete(key);
+        }
+        continue;
+      }
+      if (existing) continue;
+      const mat = new THREE.SpriteMaterial({
+        map: tex, color: 0xffffff, transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, opacity: 0.85, fog: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.setScalar(1.9);
+      sprite.position.set(e.x + 0.5, e.y + 0.5, e.z + 0.5);
+      this.scene.add(sprite);
+      this.emberSprites.set(key, sprite);
+    }
+  }
+
+  // ---- feedback ---------------------------------------------------------------------------
+
+  burst(x, y, z, colour, count = 14) {
+    const c = new THREE.Color(colour);
+    for (let i = 0; i < count; i++) {
+      const p = this.particles[this.particleCursor];
+      this.particleCursor = (this.particleCursor + 1) % this.particleCount;
+      p.x = x + 0.2 + Math.random() * 0.6;
+      p.y = y + 0.2 + Math.random() * 0.6;
+      p.z = z + 0.2 + Math.random() * 0.6;
+      p.vx = (Math.random() - 0.5) * 4;
+      p.vy = (Math.random() - 0.2) * 4;
+      p.vz = (Math.random() - 0.5) * 4;
+      p.maxLife = 0.5 + Math.random() * 0.5;
+      p.life = p.maxLife;
+      const k = this.particleCursor * 3;
+      this.particleColours[k] = c.r;
+      this.particleColours[k + 1] = c.g;
+      this.particleColours[k + 2] = c.b;
+    }
+  }
+
+  showHighlight(block, gravityDir = 1) {
+    if (!block) {
+      this.highlightMesh.visible = false;
+      return;
+    }
+    this.highlightMesh.visible = true;
+    this.highlightMesh.position.set(block.x + 0.5, block.y + 0.5, block.z + 0.5);
+    this.highlightMesh.scale.setScalar(1.006);
+    void gravityDir;
+  }
+
+  // ---- frame ------------------------------------------------------------------------------
+
+  aim(eye, yaw, pitch, roll) {
+    this.camera.position.set(eye.x, eye.y, eye.z);
+    this.camera.rotation.set(pitch, yaw, roll, 'YXZ');
+  }
+
+  lookAt(target) {
+    this.camera.lookAt(target.x, target.y, target.z);
+  }
+
+  resolveSize() {
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  update(dt) {
+    this.elapsed += dt;
+    for (const key of this.world.dirty) {
+      if (!this.pending.includes(key)) this.pending.push(key);
+    }
+    this.world.dirty.clear();
+    this.flushPending(6);
+
+    const positions = this.particleMesh.geometry.attributes.position;
+    const colours = this.particleMesh.geometry.attributes.color;
+    let live = 0;
+    for (let i = 0; i < this.particleCount; i++) {
+      const p = this.particles[i];
+      if (p.life <= 0) {
+        positions.setXYZ(i, 0, -999, 0);
+        continue;
+      }
+      p.life -= dt;
+      p.vy -= 16 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      positions.setXYZ(i, p.x, p.y, p.z);
+      const fade = Math.max(0, p.life / p.maxLife);
+      colours.setXYZ(i, fade, fade, fade);
+      live += 1;
+    }
+    if (live > 0 || this.elapsed < 1) {
+      positions.needsUpdate = true;
+      colours.needsUpdate = true;
+    }
+
+    let pulse = 0;
+    for (const sprite of this.emberSprites.values()) {
+      pulse += 0.0012;
+      sprite.material.opacity = 0.62 + Math.sin(this.elapsed * 2.6 + sprite.position.x) * 0.18;
+      sprite.scale.setScalar(1.8 + Math.sin(this.elapsed * 2.2 + sprite.position.z) * 0.12);
+    }
+    this.sky.position.copy(this.camera.position);
+    void pulse;
+  }
+
+  render() {
+    this.renderer.render(this.scene, this.camera);
+  }
+}
