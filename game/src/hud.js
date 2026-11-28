@@ -94,10 +94,17 @@ export class Hud {
 
   setHearts(count) {
     const displayed = Math.max(0, Math.min(this.maxHearts, count));
-    const hearts = '♥'.repeat(displayed) + '♡'.repeat(this.maxHearts - displayed);
-    if (this.cache.hearts === hearts) return;
-    this.cache.hearts = hearts;
-    this.el.heartsDisplay.textContent = hearts;
+    if (this.cache.hearts === displayed) return;
+    this.cache.hearts = displayed;
+    this.el.heartsDisplay.replaceChildren(...Array.from({ length: this.maxHearts }, (_, i) => {
+      const heart = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      heart.setAttribute('viewBox', '0 0 24 22');
+      heart.setAttribute('class', i < displayed ? 'heart' : 'heart off');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M12 21 3.6 12.7C-1.6 7.4 2.2 0 9.3 0c1.5 0 2.4.6 2.7 1.2C12.3.6 13.2 0 14.7 0c7.1 0 10.9 7.4 5.7 12.7Z');
+      heart.append(path);
+      return heart;
+    }));
   }
 
   setClock(seconds) {

@@ -1,6 +1,6 @@
 [
-  { "name": "1-cover.jpg", "query": "?shot=start&seed=7", "scene": "Title screen - player on the UNDERSIDE looking up at the island above with full HUD" },
+  { "name": "1-cover.jpg", "query": "?shot=underside&seed=7", "scene": "Gameplay from the underside: the island hangs overhead with its mirrored crust, trees and sunstones, full HUD showing gravity UP" },
   { "name": "2-title.jpg", "query": "?shot=start&seed=7", "scene": "Title screen" },
-  { "name": "3-break.jpg", "query": "?shot=play&seed=7", "scene": "Breaking a block top-side with a sunstone visible" },
+  { "name": "3-break.jpg", "query": "?shot=break&seed=7", "scene": "Breaking a block top-side with a sunstone visible, terrain filling the frame" },
   { "name": "4-win.jpg", "query": "?shot=end&seed=7", "scene": "Win screen - Isles restored" }
 ]

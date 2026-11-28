@@ -2,7 +2,7 @@
 // the camera, when the clock runs, and what a click does in each state.
 
 import {
-  AIR, BLOCKS, DIRT, FLIP, HOTBAR, PALE, PLAYER, SHARD_COUNT, SUNSTONE,
+  AIR, BLOCKS, DIRT, FLIP, HOTBAR, LEAVES, PALE, PLAYER, SHARD_COUNT, SUNSTONE, WOOD,
 } from './config.js';
 import { World } from './world.js';
 import { Player } from './player.js';
@@ -133,7 +133,7 @@ function takeSunstone(block) {
   sound.sunstone();
   const left = world.sunstonesLeft();
   hud.setShards(world.sunstones.length - left, world.sunstones.length);
-  hud.toast(left === 0 ? 'Every shard is yours' : `${left} sunstone${left === 1 ? '' : 's'} to go`);
+  hud.toast(left === 0 ? 'Every sunstone is yours' : `${left} sunstone${left === 1 ? '' : 's'} to go`);
   if (left === 0) finishRun();
   return true;
 }
@@ -246,10 +246,10 @@ function updatePlaying(dt) {
 
   flip.update(dt);
   const wasGround = player.onGround;
-  // The flip screenshot is a frozen frame of the roll; everything else runs for real.
-  const frozen = shot === 'flip';
-  if (frozen) flip.roll = 2.15;
-  else player.update(dt, flip.dir, input.move());
+  // A staged screenshot holds its pose; every other frame runs the physics for real.
+  const frozen = Boolean(shot) && shot !== 'start';
+  if (shot === 'flip') flip.roll = 2.15;
+  if (!frozen) player.update(dt, flip.dir, input.move());
 
   if (!wasGround && player.onGround) sound.step();
   if (player.onGround) {
@@ -463,6 +463,142 @@ function hugRim(angle, radii = [13.5, 11, 9, 15]) {
   player.respawn();
 }
 
+/** True when a column carries a tree trunk or canopy, so a vantage can be scored on trees. */
+function hasTreeNear(x, z, radius) {
+  for (let dz = -radius; dz <= radius; dz++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      for (let y = 6; y < 26; y++) {
+        const id = world.get(x + dx, y, z + dz);
+        if (id === WOOD || id === LEAVES) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * How much of the frame a pose fills with isle, for staging only: a grid of rays from the eye,
+ * counting the ones that meet terrain. 1 means a wall, 0 means open sky.
+ */
+function coverage(eye, yaw, pitch) {
+  const halfV = (85 / 2) * (Math.PI / 180);
+  const halfH = Math.atan(Math.tan(halfV) * (1280 / 800));
+  const cp = Math.cos(pitch);
+  const fx = -Math.sin(yaw) * cp;
+  const fy = Math.sin(pitch);
+  const fz = -Math.cos(yaw) * cp;
+  const rx = Math.cos(yaw);
+  const rz = -Math.sin(yaw);
+  // up = right x forward
+  const ux = -rz * fy;
+  const uy = rz * fx - rx * fz;
+  const uz = rx * fy;
+  let hits = 0;
+  let total = 0;
+  let near = 0;
+  let centre = 0;
+  let wood = 0;
+  let sun = 0;
+  for (let v = -1; v <= 1.001; v += 0.2) {
+    for (let u = -1; u <= 1.001; u += 0.2) {
+      const th = Math.tan(halfH) * u;
+      const tv = Math.tan(halfV) * v;
+      const dx = fx + rx * th + ux * tv;
+      const dy = fy + uy * tv;
+      const dz = fz + rz * th + uz * tv;
+      const len = Math.hypot(dx, dy, dz) || 1;
+      const hit = world.raycast(eye.x, eye.y, eye.z, dx / len, dy / len, dz / len, 70);
+      total += 1;
+      if (hit) {
+        hits += 1;
+        if (hit.distance < 4.5) near += 1;
+        const id = world.get(hit.x, hit.y, hit.z);
+        if (id === WOOD || id === LEAVES) wood += 1;
+        if (id === SUNSTONE) sun += 1;
+        if (Math.abs(u) < 0.11 && Math.abs(v) < 0.11) centre = hit.distance;
+      }
+    }
+  }
+  return {
+    fill: total ? hits / total : 0,
+    near: total ? near / total : 0,
+    wood: wood / 121,
+    sun: sun / 121,
+    centre,
+  };
+}
+
+/**
+ * Pick a place in the gap between the isles where the mirrored island's underside fills the
+ * frame: hanging trees, glowshrooms and sunstones, with sky around the rim.
+ */
+function stageUndersideView(want) {
+  let best = null;
+  for (let gy = 22; gy <= 38; gy += 4) {
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      for (const radius of [3, 7, 11, 15]) {
+        const gx = Math.round(world.centre + Math.cos(a) * radius);
+        const gz = Math.round(world.centre + Math.sin(a) * radius);
+        if (world.solid(gx, gy, gz) || world.solid(gx, gy + 1, gz) || world.solid(gx, gy - 1, gz)) continue;
+        const eye = { x: gx + 0.5, y: gy, z: gz + 0.5 };
+        for (const pitch of [0.72, 0.88, 1.04]) {
+          for (let j = 0; j < 12; j++) {
+            const yaw = (j / 12) * Math.PI * 2;
+            const c = coverage(eye, yaw, pitch);
+            const score = -Math.abs(c.fill - want) * 3 - c.near * 2.4 - Math.abs(gy - 30) * 0.01;
+            if (!best || score > best.score) best = { score, eye, yaw, pitch, fill: c.fill };
+          }
+        }
+      }
+    }
+  }
+  if (!best) return null;
+  player.placeAt(best.eye.x, best.eye.y - 0.72, best.eye.z);
+  player.yaw = best.yaw;
+  player.pitch = best.pitch;
+  return best;
+}
+
+/**
+ * Pick a vantage on the lower island whose frame the isle mostly fills: near a tree, looking
+ * across the terrain rather than up into bare sky.
+ */
+function stagePlayView(want) {
+  let best = null;
+  for (let ring = 0; ring < 3; ring++) {
+    const radius = [7, 11, 14.5][ring];
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2 + 0.13;
+      const gx = Math.round(world.centre + Math.cos(a) * radius);
+      const gz = Math.round(world.centre + Math.sin(a) * radius);
+      const top = standingTop(gx, gz);
+      if (top < 5) continue;
+      const px = gx + 0.5;
+      const pz = gz + 0.5;
+      const cy = top + 1 + 0.9 + 0.02;
+      if (world.boxBlocked(px - 0.31, cy - 0.9, pz - 0.31, px + 0.31, cy + 0.9, pz + 0.31)) continue;
+      const eye = { x: px, y: top + 1 + 0.72, z: pz };
+      const trees = hasTreeNear(gx, gz, 7);
+      for (const pitch of [-0.62, -0.46, -0.3, -0.14]) {
+        for (const off of [0, 0.35, -0.35, 0.7, -0.7]) {
+          const yaw = Math.atan2(world.centre - px, world.centre - pz) + off;
+          const c = coverage(eye, yaw, pitch);
+          // Want the isle in most of the frame, but neither a wall nor bare sky.
+          const score = -Math.abs(c.fill - want) * 3 - c.near * 1.6 - Math.abs(c.centre - 11) * 0.04
+            + (trees ? 0.06 : 0) + Math.min(0.3, c.wood * 9) + Math.min(0.25, c.sun * 12);
+          if (!best || score > best.score) best = { score, eye, yaw, pitch, fill: c.fill, trees };
+        }
+      }
+    }
+  }
+  if (!best) return null;
+  player.placeAt(best.eye.x, best.eye.y - 0.72, best.eye.z);
+  player.yaw = best.yaw;
+  player.pitch = best.pitch;
+  return best;
+}
+
 function stageShot() {
   if (!shot) return;
   view.flushPending(9999);
@@ -492,22 +628,21 @@ function stageShot() {
     view.rebuildAll();
     view.syncSunstones(world.sunstones);
     hud.setShards(banked, world.sunstones.length);
-  } else if (shot === 'play' || shot === 'end') {
+  } else if (shot === 'play' || shot === 'end' || shot === 'break') {
     run.mode = shot === 'end' ? 'won' : 'playing';
     hud.hideTitle();
     hud.setGravity('Down');
-    if (!standHigh()) hugRim(clearAngle(), [9, 11, 13, 7]);
-    player.yaw += Number(params.get('yawoff') ?? 0);
-    player.pitch = params.has('pitch') && Number.isFinite(Number(params.get('pitch'))) ? Number(params.get('pitch')) : -0.14;
-
-    const fx = -Math.sin(player.yaw);
-    const fz = -Math.cos(player.yaw);
-    const rx = Math.cos(player.yaw);
-    const rz = -Math.sin(player.yaw);
+    if (!stagePlayView(shot === 'play' ? 0.62 : 0.7)) {
+      if (!standHigh()) hugRim(clearAngle(), [9, 11, 13, 7]);
+    }
     const sx = Math.round(player.pos.x);
     const sz = Math.round(player.pos.z);
+    const fx = -Math.sin(player.yaw);
+    const fz = -Math.cos(player.yaw);
 
     // A short stair the player built, off to the left of the view.
+    const rx = Math.cos(player.yaw);
+    const rz = -Math.sin(player.yaw);
     for (let i = 0; i < 4; i++) {
       const gx = sx + Math.round(rx * -(3 + i * 0.6) + fx * (5 + i));
       const gz = sz + Math.round(rz * -(3 + i * 0.6) + fz * (5 + i));
@@ -518,7 +653,7 @@ function stageShot() {
       }
     }
 
-    // Shards already banked, and one planted ahead so its glow reads in the shot.
+    // Sunstones already banked, and one planted ahead so its glow reads in the shot.
     let taken = 0;
     const want = shot === 'end' ? world.sunstones.length : 3;
     for (const e of world.sunstones) {
@@ -527,16 +662,26 @@ function stageShot() {
       e.taken = true;
       taken += 1;
     }
-    if (shot === 'play') {
+    if (shot !== 'end') {
       const spare = world.sunstones.find((e) => !e.taken);
-      const ex = sx + Math.round(fx * 9 + rx * 3);
-      const ez = sz + Math.round(fz * 9 + rz * 3);
-      const eg = standingTop(ex, ez);
-      if (spare && eg > 0) {
-        spare.x = ex;
-        spare.y = eg + 1;
-        spare.z = ez;
-        world.set(ex, eg + 1, ez, SUNSTONE);
+      let planted = null;
+      for (const reach of [7, 8, 6, 9, 5]) {
+        for (const side of [1.5, -1.5, 3, 0]) {
+          const ex = sx + Math.round(fx * reach + rx * side);
+          const ez = sz + Math.round(fz * reach + rz * side);
+          const eg = standingTop(ex, ez);
+          if (eg < 1) continue;
+          if (world.get(ex, eg + 1, ez) !== AIR || world.get(ex, eg + 2, ez) !== AIR) continue;
+          planted = { x: ex, y: eg + 1, z: ez };
+          break;
+        }
+        if (planted) break;
+      }
+      if (spare && planted) {
+        spare.x = planted.x;
+        spare.y = planted.y;
+        spare.z = planted.z;
+        world.set(planted.x, planted.y, planted.z, SUNSTONE);
       }
     }
 
@@ -551,11 +696,59 @@ function stageShot() {
     } else {
       run.elapsed = 68;
       hud.setClock(run.elapsed);
+      run.target = pickTarget();
+      view.showHighlight(run.target, 1);
+      // A block mid-break: the one under the crosshair is cracked open, its chips in the air.
+      if (shot === 'break' && run.target) {
+        const t = run.target;
+        view.burst(t.x, t.y, t.z, BLOCKS[world.get(t.x, t.y, t.z)]?.faces.top ?? 0xffffff, 26);
+      }
     }
+  } else if (shot === 'underside') {
+    run.mode = 'playing';
+    hud.hideTitle();
+    hud.setGravity('Up');
+    hud.toast('Falling up', 60000);
+    run.elapsed = 41;
+    hud.setClock(run.elapsed);
+    flip.dir = -1;
+    flip.from = 0;
+    flip.to = Math.PI;
+    flip.progress = 1;
+    flip.roll = Number(params.get('roll') ?? Math.PI);
+    // Hanging in the gap below the mirrored island, looking up at its crust.
+    if (!stageUndersideView(Number(params.get('fill') ?? 0.56))) {
+      player.respawn();
+      player.pos.y += 22;
+      player.pitch = 1.0;
+    }
+    let banked = 0;
+    for (const e of world.sunstones) {
+      if (banked >= 3) break;
+      world.set(e.x, e.y, e.z, DIRT);
+      e.taken = true;
+      banked += 1;
+    }
+    view.rebuildAll();
+    view.syncSunstones(world.sunstones);
+    hud.setShards(banked, world.sunstones.length);
+  }
+  if (params.get('dbg')) {
+    const e = player.eye();
+    const cp = Math.cos(player.pitch);
+    const hit = world.raycast(e.x, e.y, e.z, -Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp, 90);
+    const c = coverage(e, player.yaw, player.pitch);
+    document.title = JSON.stringify({
+      eye: [e.x.toFixed(1), e.y.toFixed(1), e.z.toFixed(1)],
+      yaw: player.yaw.toFixed(2), pitch: player.pitch.toFixed(2), roll: flip.roll.toFixed(2),
+      fill: c.fill.toFixed(2), hit: hit ? [hit.x, hit.y, hit.z, hit.distance.toFixed(1), world.get(hit.x, hit.y, hit.z)] : null,
+    });
   }
   // 'start' is the title screen exactly as it loads.
   last = performance.now();
 }
 
 stageShot();
+// A handle for staging and browser tests, only when the URL asks for it.
+if (params.get('dbg')) window.__dbg = { player, world, flip, view, run, hud };
 requestAnimationFrame(frame);

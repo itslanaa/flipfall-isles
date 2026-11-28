@@ -95,7 +95,7 @@ export class GameRenderer {
     sun.position.set(0.7, 1, 0.45).multiplyScalar(90);
     this.scene.add(sun);
     // Under-light: the ceiling island is lit from below by the haze in the gap.
-    const under = new THREE.DirectionalLight(0xa6a4ff, 2.6);
+    const under = new THREE.DirectionalLight(0xc9bfe8, 2.6);
     under.position.set(-0.4, -1, -0.6).multiplyScalar(80);
     this.scene.add(under);
     this.sun = sun;
@@ -133,6 +133,86 @@ export class GameRenderer {
     this.sunSprite.position.copy(dir);
     this.sunSprite.scale.setScalar(120);
     this.sky.add(this.sunSprite);
+
+    // Procedural clouds pinned to the dome so the sky never reads as empty.
+    const cloudTex = this.cloudTexture();
+    const rng = (n) => {
+      let s = (n * 9301 + 49297) % 233280;
+      return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
+    };
+    const r = rng(this.world.seed + 1);
+    this.clouds = [];
+    for (let i = 0; i < 26; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: cloudTex, color: 0xffffff, transparent: true, opacity: 0.35 + r() * 0.3,
+        depthWrite: false, fog: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      const theta = r() * Math.PI * 2;
+      const phi = -0.02 + r() * 0.5; // cluster along the horizon and up into mid-sky
+      const radius = 330;
+      sprite.position.set(
+        Math.cos(theta) * Math.cos(phi) * radius,
+        Math.sin(phi) * radius,
+        Math.sin(theta) * Math.cos(phi) * radius,
+      );
+      const s = 40 + r() * 90;
+      sprite.scale.set(s * 1.6, s * 0.55, 1);
+      this.sky.add(sprite);
+      this.clouds.push(sprite);
+    }
+
+    // Distant floating islets in the background, so play views have depth.
+    this.distantIslets = new THREE.Group();
+    const rockMat = new THREE.MeshBasicMaterial({ color: 0x7b6a92, fog: false });
+    const crustMat = new THREE.MeshBasicMaterial({ color: 0x9fd6ad, fog: false });
+    for (let i = 0; i < 6; i++) {
+      const g = new THREE.Group();
+      const wide = 16 + r() * 14;
+      const deep = 11 + r() * 9;
+      const base = new THREE.Mesh(new THREE.BoxGeometry(wide, 5 + r() * 3, deep), rockMat);
+      g.add(base);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(wide * 0.86, 1.4, deep * 0.86), crustMat);
+      top.position.y = 3.1;
+      g.add(top);
+      const theta = (i / 6) * Math.PI * 2 + r() * 0.6;
+      const phi = 0.06 + r() * 0.26;
+      const radius = 240 + r() * 50;
+      g.position.set(
+        Math.cos(theta) * Math.cos(phi) * radius,
+        Math.sin(phi) * radius,
+        Math.sin(theta) * Math.cos(phi) * radius,
+      );
+      g.rotation.y = r() * Math.PI * 2;
+      this.distantIslets.add(g);
+    }
+    this.sky.add(this.distantIslets);
+  }
+
+  cloudTexture() {
+    if (this._cloudTex) return this._cloudTex;
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, size, size);
+    for (let i = 0; i < 6; i++) {
+      const cx = 60 + Math.random() * 136;
+      const cy = 80 + Math.random() * 96;
+      const rx = 40 + Math.random() * 60;
+      const ry = 22 + Math.random() * 34;
+      const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, Math.max(rx, ry));
+      g.addColorStop(0, 'rgba(255,255,255,0.85)');
+      g.addColorStop(0.5, 'rgba(255,255,255,0.35)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, Math.random() * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    this._cloudTex = new THREE.CanvasTexture(canvas);
+    return this._cloudTex;
   }
 
   buildHighlight() {

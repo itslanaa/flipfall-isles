@@ -83,32 +83,48 @@
 
   #stats {
     position: absolute; top: 22px; left: 24px; display: flex; flex-direction: column; gap: 7px;
-    font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim);
+    font-size: 15px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim);
+    background: rgba(11, 13, 28, 0.58); backdrop-filter: blur(6px);
+    border: 1px solid rgba(238, 243, 255, 0.12); border-radius: 10px;
+    padding: 12px 16px;
   }
-  #stats .row { display: flex; gap: 10px; align-items: baseline; }
-  #stats b { color: var(--ink); font-size: 17px; letter-spacing: 0.04em; }
+  #stats .row { display: flex; gap: 10px; align-items: center; }
+  #stats b { color: var(--ink); font-size: 21px; letter-spacing: 0.04em; }
   #stats .shards b { color: var(--ember); }
-  #stats .hearts b { color: var(--mint); font-size: 15px; letter-spacing: 0.1em; }
+  #stats .hearts b { display: flex; align-items: center; gap: 4px; }
+  #stats .hearts svg { width: 22px; height: 20px; fill: var(--mint); filter: drop-shadow(0 0 5px rgba(111, 227, 180, 0.55)); }
+  #stats .hearts svg.off { fill: rgba(238, 243, 255, 0.16); filter: none; }
+  .sunIcon {
+    display: inline-block; width: 14px; height: 14px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #ffe6a1 0%, #ff9f5f 55%, #ff5f86 100%);
+    box-shadow: 0 0 8px rgba(255, 159, 95, 0.7);
+    margin-right: 2px; vertical-align: middle;
+  }
 
   #gravityFlag {
     position: absolute; top: 22px; right: 24px; text-align: right;
-    font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--dim);
+    font-size: 14px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--dim);
+    background: rgba(11, 13, 28, 0.58); backdrop-filter: blur(6px);
+    border: 1px solid rgba(238, 243, 255, 0.12); border-radius: 10px;
+    padding: 12px 16px;
   }
-  #gravityFlag b { display: block; font-size: 15px; letter-spacing: 0.12em; color: var(--mint); margin-top: 5px; }
+  #gravityFlag b { display: block; font-size: 20px; letter-spacing: 0.12em; color: var(--mint); margin-top: 6px; }
   #gravityFlag.up b { color: var(--ember); }
+  #gravityFlag b::before { content: '▼ '; font-size: 0.85em; }
+  #gravityFlag.up b::before { content: '▲ '; }
 
   #hotbar {
     position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
     display: flex; gap: 8px;
   }
   .slot {
-    width: 56px; height: 56px; border: 1px solid rgba(238, 243, 255, 0.18);
+    width: 62px; height: 62px; border: 1px solid rgba(238, 243, 255, 0.18);
     background: rgba(11, 13, 28, 0.5);
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-    font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim);
+    font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim);
   }
   .slot i { display: block; width: 18px; height: 18px; border-radius: 2px; box-shadow: inset 0 -4px 0 rgba(0,0,0,0.22); }
-  .slot.sel { border-color: var(--ember); color: var(--ink); background: rgba(255, 154, 92, 0.12); }
+  .slot.sel { border-color: #ff9a5c; color: var(--ink); background: rgba(255, 154, 92, 0.16); box-shadow: 0 0 0 2px rgba(255, 154, 92, 0.55), 0 0 14px rgba(255, 154, 92, 0.35); }
 
   #toast {
     position: absolute; left: 50%; bottom: 120px; transform: translate(-50%, 8px);
@@ -141,7 +157,7 @@
   <section id="title">
     <div class="kicker">make.fun &middot; gravity, inverted</div>
     <h1>Flipfall<span>Isles</span></h1>
-    <p class="pitch">Two islands hang over the void, mirror to mirror. Mine their skins, raise your own stairs, and press <b>G</b> to fall upward onto the other one. Gather every ember shard to set the isles right.</p>
+    <p class="pitch">Two islands hang over the void, mirror to mirror. Mine their skins, raise your own stairs, and press <b>G</b> to fall upward onto the other one. Gather every sunstone to set the isles right.</p>
     <button class="play" id="playBtn">Click to play <kbd>or press Enter</kbd></button>
     <dl class="keys">
       <dt>WASD</dt><dd>move</dd>
@@ -158,8 +174,8 @@
   <div id="hud">
     <div id="crosshair"></div>
     <div id="stats">
-      <div class="row shards"><span>Sunstones</span><b><span id="shardCount">0</span> / <span id="shardTotal">12</span></b></div>
-      <div class="row hearts"><span>Hearts</span><b id="heartsDisplay">♥♥♥</b></div>
+      <div class="row shards"><span>Sunstones</span><b><i class="sunIcon"></i><span id="shardCount">0</span> / <span id="shardTotal">12</span></b></div>
+      <div class="row hearts"><span>Hearts</span><b id="heartsDisplay"></b></div>
       <div class="row"><span>Time</span><b id="clock">0:00</b></div>
     </div>
     <div id="gravityFlag">Gravity<b id="gravityText">Down</b></div>
@@ -177,7 +193,7 @@
   <div id="end">
     <div class="box">
       <h2>Isles restored</h2>
-      <p>Every ember shard is yours. The two islands settle back into balance.</p>
+      <p>Every sunstone is yours. The two islands settle back into balance.</p>
       <div class="figures">
         <div>Your time<b id="endTime">&mdash;</b></div>
         <div>Best<b id="endBest">&mdash;</b></div>
