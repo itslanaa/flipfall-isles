@@ -1,7 +1,8 @@
-// The DOM layer: title card, shard counter, clock, gravity readout, hotbar, toasts and the
-// end screen. Nothing in here knows how the game works; main.js feeds it numbers.
+// The DOM layer: title card, sunstone and ember counters, clock, gravity readout, hotbar,
+// toasts, the Sunforge shop and the end screens. Nothing in here knows how the game works;
+// main.js feeds it numbers.
 
-import { BLOCKS, HOTBAR } from './config.js';
+import { BLOCKS, EMBER, HOTBAR } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -23,18 +24,28 @@ export class Hud {
       best: $('bestScore'),
       shards: $('shardCount'),
       shardTotal: $('shardTotal'),
+      embers: $('emberCount'),
+      boonsRow: $('boonsRow'),
+      boonsList: $('boonsList'),
       heartsDisplay: $('heartsDisplay'),
       clock: $('clock'),
       gravity: $('gravityText'),
       gravityWrap: $('gravityFlag'),
       hotbar: $('hotbar'),
       toast: $('toast'),
+      prompt: $('prompt'),
       pause: $('pause'),
       end: $('end'),
       endTime: $('endTime'),
       endBest: $('endBest'),
       endPlaced: $('endPlaced'),
       flash: $('flash'),
+      damage: $('damage'),
+      shop: $('shop'),
+      shopEmbers: $('shopEmbers'),
+      buyHeart: $('buyHeart'),
+      buyShield: $('buyShield'),
+      buyJump: $('buyJump'),
       gameover: $('gameover'),
       goTime: $('goTime'),
       goShards: $('goShards'),
@@ -42,8 +53,17 @@ export class Hud {
     this.toastTimer = 0;
     this.cache = {};
     this.maxHearts = 3;
+    this.onBuy = null;
     this.buildHotbar();
     this.setShards(0, 0);
+    this.setEmbers(0);
+    for (const [node, item] of [
+      [this.el.buyHeart, 'heart'],
+      [this.el.buyShield, 'shield'],
+      [this.el.buyJump, 'jump'],
+    ]) {
+      node.addEventListener('click', () => this.onBuy?.(item));
+    }
   }
 
   buildHotbar() {
@@ -74,6 +94,9 @@ export class Hud {
     this.el.hud.classList.remove('on');
     this.el.end.classList.remove('on');
     this.el.pause.classList.remove('on');
+    this.el.shop.classList.remove('on');
+    this.el.gameover.classList.remove('on');
+    this.setPrompt(false);
   }
 
   hideTitle() {
@@ -92,6 +115,13 @@ export class Hud {
     this.el.shardTotal.textContent = String(total);
   }
 
+  setEmbers(count) {
+    if (this.cache.embers === count) return;
+    this.cache.embers = count;
+    this.el.embers.textContent = String(count);
+    this.el.shopEmbers.textContent = String(count);
+  }
+
   setHearts(count) {
     const displayed = Math.max(0, Math.min(this.maxHearts, count));
     if (this.cache.hearts === displayed) return;
@@ -105,6 +135,28 @@ export class Hud {
       heart.append(path);
       return heart;
     }));
+  }
+
+  /** Small pills for bought boons; the row disappears when there are none. */
+  setBoons({ shield, airJump }) {
+    const key = `${shield ? 's' : ''}${airJump ? 'a' : ''}`;
+    if (this.cache.boons === key) return;
+    this.cache.boons = key;
+    const chips = [];
+    if (shield) {
+      const chip = document.createElement('i');
+      chip.className = 'boon';
+      chip.textContent = 'Shield';
+      chips.push(chip);
+    }
+    if (airJump) {
+      const chip = document.createElement('i');
+      chip.className = 'boon air';
+      chip.textContent = 'Air jump';
+      chips.push(chip);
+    }
+    this.el.boonsList.replaceChildren(...chips);
+    this.el.boonsRow.hidden = chips.length === 0;
   }
 
   setClock(seconds) {
@@ -121,6 +173,10 @@ export class Hud {
     this.el.gravityWrap.classList.toggle('up', label === 'Up');
   }
 
+  setPrompt(on) {
+    this.el.prompt.classList.toggle('on', on);
+  }
+
   toast(text, ms = 1500) {
     this.el.toast.textContent = text;
     this.el.toast.classList.add('on');
@@ -129,11 +185,19 @@ export class Hud {
   }
 
   flash() {
-    const node = this.el.flash;
+    this.pulse(this.el.flash, 0.35, 420);
+  }
+
+  /** Red wash when a wisp or the void takes a heart. */
+  damage() {
+    this.pulse(this.el.damage, 0.4, 520);
+  }
+
+  pulse(node, peak, ms) {
     node.style.transition = 'none';
-    node.style.opacity = '0.35';
+    node.style.opacity = String(peak);
     requestAnimationFrame(() => {
-      node.style.transition = 'opacity 420ms ease-out';
+      node.style.transition = `opacity ${ms}ms ease-out`;
       node.style.opacity = '0';
     });
   }
@@ -154,14 +218,38 @@ export class Hud {
     this.el.end.classList.remove('on');
   }
 
+  /** The Sunforge: balance, and which rows are already held or still out of reach. */
+  showShop(state) {
+    this.el.shop.classList.add('on');
+    this.refreshShop(state);
+  }
+
+  refreshShop({ shards, hearts, shield, airJump }) {
+    this.setEmbers(shards);
+    const rows = [
+      [this.el.buyHeart, EMBER.heartCost, hearts >= this.maxHearts],
+      [this.el.buyShield, EMBER.shieldCost, shield],
+      [this.el.buyJump, EMBER.jumpCost, airJump],
+    ];
+    for (const [node, cost, sold] of rows) {
+      node.classList.toggle('sold', Boolean(sold));
+      node.classList.toggle('poor', !sold && shards < cost);
+    }
+  }
+
+  hideShop() {
+    this.el.shop.classList.remove('on');
+  }
+
   showGameOver(time, taken, total) {
     this.el.goTime.textContent = formatTime(time);
     this.el.goShards.textContent = `${taken} / ${total}`;
-    this.el.gameover.style.display = 'flex';
+    this.el.gameover.classList.add('on');
     this.hideHud();
+    this.setPrompt(false);
   }
 
   hideGameOver() {
-    this.el.gameover.style.display = 'none';
+    this.el.gameover.classList.remove('on');
   }
 }

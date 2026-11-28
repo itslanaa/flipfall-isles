@@ -63,3 +63,27 @@ export const FLIP = {
 
 export const SHARD_COUNT = 12;
 export const SKY = { top: 0x171a3a, horizon: 0x6a4a7a, haze: 0xc7798f };
+
+/** Ember shards: the currency broken blocks shed, and what the Sunforge sells. */
+export const EMBER = {
+  dropChance: 0.34,   // about one block in three
+  lifetime: 60,       // seconds a shard waits to be picked up
+  pickupRadius: 1.4,
+  heartCost: 4,
+  shieldCost: 3,
+  jumpCost: 6,
+};
+
+/** Wisps: slow patrols under the top isle that cost a heart to touch. */
+export const WISP = {
+  count: 3,
+  speed: 0.34,        // radians per second around the isle
+  hitRadius: 1.5,
+  recover: 1.7,       // seconds of grace after a hit
+  hang: 1.75,         // blocks below the crust
+};
+
+/** The Sunforge pedestal on the top isle. */
+export const SUNFORGE = {
+  reach: 3.4,
+};

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flipfall Isles</title>
+<link rel="icon" href="data:,">
 <style>
   :root {
     --ink: #eef3ff;
@@ -89,16 +90,45 @@
     padding: 12px 16px;
   }
   #stats .row { display: flex; gap: 10px; align-items: center; }
-  #stats b { color: var(--ink); font-size: 21px; letter-spacing: 0.04em; }
-  #stats .shards b { color: var(--ember); }
+  #stats .row[hidden] { display: none; }
+  #stats b { color: var(--ink); font-size: 30px; line-height: 1; letter-spacing: 0.04em; }
+  #stats .shards b { color: var(--ink); }
+  #stats .embers b { color: var(--ember); }
+  #stats .embers b .emberIcon { margin-right: 7px; }
   #stats .hearts b { display: flex; align-items: center; gap: 4px; }
-  #stats .hearts svg { width: 22px; height: 20px; fill: var(--mint); filter: drop-shadow(0 0 5px rgba(111, 227, 180, 0.55)); }
+  #stats .hearts svg { width: 24px; height: 22px; fill: var(--mint); filter: drop-shadow(0 0 5px rgba(111, 227, 180, 0.55)); }
   #stats .hearts svg.off { fill: rgba(238, 243, 255, 0.16); filter: none; }
+  #stats .boons b { display: flex; gap: 6px; }
+  #stats .boon {
+    font-style: normal; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase;
+    padding: 3px 7px; border-radius: 999px; color: #0d1024; background: var(--mint);
+  }
+  #stats .boon.air { background: #ffc08a; }
   .sunIcon {
     display: inline-block; width: 14px; height: 14px; border-radius: 50%;
     background: radial-gradient(circle at 35% 35%, #ffe6a1 0%, #ff9f5f 55%, #ff5f86 100%);
     box-shadow: 0 0 8px rgba(255, 159, 95, 0.7);
     margin-right: 2px; vertical-align: middle;
+  }
+  .emberIcon {
+    display: inline-block; width: 13px; height: 13px; transform: rotate(45deg);
+    background: linear-gradient(135deg, #fff3d0 0%, #ff9a5c 55%, #ff5f86 100%);
+    box-shadow: 0 0 9px rgba(255, 154, 92, 0.85);
+    vertical-align: middle;
+  }
+
+  #prompt {
+    position: absolute; left: 50%; bottom: 108px; transform: translateX(-50%) translateY(6px);
+    padding: 9px 15px; border-radius: 999px;
+    background: rgba(255, 154, 92, 0.16); border: 1px solid rgba(255, 154, 92, 0.6);
+    color: var(--ink); font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase;
+    opacity: 0; transition: opacity 160ms ease, transform 160ms ease;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+  }
+  #prompt.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #prompt kbd {
+    font: inherit; font-size: 12px; padding: 1px 6px; margin-right: 8px; border-radius: 4px;
+    color: #0d1024; background: var(--ember); letter-spacing: 0.08em;
   }
 
   #gravityFlag {
@@ -108,7 +138,7 @@
     border: 1px solid rgba(238, 243, 255, 0.12); border-radius: 10px;
     padding: 12px 16px;
   }
-  #gravityFlag b { display: block; font-size: 20px; letter-spacing: 0.12em; color: var(--mint); margin-top: 6px; }
+  #gravityFlag b { display: block; font-size: 28px; letter-spacing: 0.12em; color: var(--mint); margin-top: 6px; }
   #gravityFlag.up b { color: var(--ember); }
   #gravityFlag b::before { content: '▼ '; font-size: 0.85em; }
   #gravityFlag.up b::before { content: '▲ '; }
@@ -134,20 +164,66 @@
   #toast.on { opacity: 1; transform: translate(-50%, 0); }
 
   /* ---- pause + end ---- */
-  #pause, #end {
+  #pause, #end, #gameover {
     position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
     background: rgba(9, 11, 24, 0.62); backdrop-filter: blur(3px); text-align: center;
   }
-  #pause.on, #end.on { display: flex; }
-  #pause .box, #end .box { padding: 36px 44px; max-width: 560px; }
-  #pause h2, #end h2 { margin: 0 0 10px; font-size: 28px; letter-spacing: 0.14em; text-transform: uppercase; }
+  #pause.on, #end.on, #gameover.on { display: flex; }
+  #pause .box, #end .box, #gameover .box { padding: 36px 44px; max-width: 560px; }
+  #pause h2, #end h2, #gameover h2 { margin: 0 0 10px; font-size: 28px; letter-spacing: 0.14em; text-transform: uppercase; }
   #end h2 { color: var(--ember); }
-  #pause p, #end p { margin: 0; color: var(--dim); font-size: 13px; line-height: 1.8; }
-  #end .figures { display: flex; gap: 40px; justify-content: center; margin: 26px 0 8px; }
-  #end .figures div { font-size: 10.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
-  #end .figures b { display: block; margin-top: 6px; font-size: 26px; letter-spacing: 0.04em; color: var(--ink); }
-  #end .hint { margin-top: 22px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--mint); }
+  #gameover h2 { color: var(--ember); }
+  #pause p, #end p, #gameover p { margin: 0; color: var(--dim); font-size: 13px; line-height: 1.8; }
+  #end .figures, #gameover .figures { display: flex; gap: 40px; justify-content: center; margin: 26px 0 8px; }
+  #end .figures div, #gameover .figures div { font-size: 10.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
+  #end .figures b, #gameover .figures b { display: block; margin-top: 6px; font-size: 26px; letter-spacing: 0.04em; color: var(--ink); }
+  #end .hint, #gameover .hint { margin-top: 22px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--mint); }
+
+  /* ---- sunforge ---- */
+  #shop {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(9, 11, 24, 0.32); backdrop-filter: blur(1.5px);
+  }
+  #shop.on { display: flex; }
+  #shop .panel {
+    width: min(520px, 82vw); padding: 24px 26px 20px;
+    background: linear-gradient(180deg, rgba(24, 26, 52, 0.97), rgba(11, 13, 28, 0.97));
+    border: 1px solid rgba(255, 154, 92, 0.55); border-radius: 16px;
+    box-shadow: 0 0 70px rgba(255, 130, 80, 0.22), inset 0 0 40px rgba(255, 154, 92, 0.05);
+  }
+  #shop .shopTop { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+  #shop h2 { margin: 4px 0 0; font-size: 24px; letter-spacing: 0.1em; text-transform: uppercase; }
+  #shop .balance {
+    display: flex; align-items: center; gap: 10px; font-size: 12px; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--dim); padding-top: 6px;
+  }
+  #shop .balance b { font-size: 26px; color: var(--ember); letter-spacing: 0.04em; }
+  #shop .shopList { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
+  .shopRow {
+    display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 14px;
+    padding: 11px 14px; text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+    background: rgba(238, 243, 255, 0.05); border: 1px solid rgba(238, 243, 255, 0.14);
+    border-radius: 10px; transition: background 120ms ease, border-color 120ms ease;
+  }
+  .shopRow:hover { background: rgba(255, 154, 92, 0.12); border-color: rgba(255, 154, 92, 0.5); }
+  .shopRow .key {
+    display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px;
+    background: rgba(255, 154, 92, 0.2); color: var(--ember); font-size: 12px;
+  }
+  .shopRow .what { display: flex; flex-direction: column; gap: 2px; }
+  .shopRow .what b { font-size: 16px; letter-spacing: 0.06em; text-transform: uppercase; }
+  .shopRow .what small { font-size: 11.5px; color: var(--dim); letter-spacing: 0.02em; }
+  .shopRow .price {
+    display: flex; align-items: center; gap: 7px; font-size: 19px; color: var(--ember);
+  }
+  .shopRow.sold { opacity: 0.45; cursor: default; }
+  .shopRow.sold .price { color: var(--mint); font-size: 12px; letter-spacing: 0.12em; }
+  .shopRow.poor .price { color: #ff7a86; }
+  #shop .shopHint { margin: 16px 0 0; text-align: center; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+  #shop .shopHint kbd { font: inherit; color: var(--ink); }
+
   #flash { position: absolute; inset: 0; background: #ff9a5c; opacity: 0; pointer-events: none; }
+  #damage { position: absolute; inset: 0; background: #ff3355; opacity: 0; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -171,16 +247,49 @@
     <div class="best">Best ascent&nbsp; <b id="bestScore">&mdash;</b></div>
   </section>
 
-  <div id="hud">
+    <div id="hud">
     <div id="crosshair"></div>
     <div id="stats">
       <div class="row shards"><span>Sunstones</span><b><i class="sunIcon"></i><span id="shardCount">0</span> / <span id="shardTotal">12</span></b></div>
+      <div class="row embers"><span>Embers</span><b><i class="emberIcon"></i><span id="emberCount">0</span></b></div>
       <div class="row hearts"><span>Hearts</span><b id="heartsDisplay"></b></div>
+      <div class="row boons" id="boonsRow" hidden><span>Boons</span><b id="boonsList"></b></div>
       <div class="row"><span>Time</span><b id="clock">0:00</b></div>
     </div>
     <div id="gravityFlag">Gravity<b id="gravityText">Down</b></div>
+    <div id="prompt"><kbd>E</kbd>Sunforge</div>
     <div id="hotbar"></div>
     <div id="toast"></div>
+  </div>
+
+  <div id="shop">
+    <div class="panel">
+      <div class="shopTop">
+        <div>
+          <div class="kicker">Sunforge</div>
+          <h2>Spend your embers</h2>
+        </div>
+        <div class="balance">Embers<i class="emberIcon"></i><b id="shopEmbers">0</b></div>
+      </div>
+      <div class="shopList">
+        <button class="shopRow" id="buyHeart" type="button">
+          <span class="key">1</span>
+          <span class="what"><b>Heart</b><small>Restore one heart, up to three</small></span>
+          <span class="price"><i class="emberIcon"></i>4</span>
+        </button>
+        <button class="shopRow" id="buyShield" type="button">
+          <span class="key">2</span>
+          <span class="what"><b>Shield</b><small>Blocks one void fall or one wisp hit</small></span>
+          <span class="price"><i class="emberIcon"></i>3</span>
+        </button>
+        <button class="shopRow" id="buyJump" type="button">
+          <span class="key">3</span>
+          <span class="what"><b>Double-jump</b><small>One extra jump in mid-air</small></span>
+          <span class="price"><i class="emberIcon"></i>6</span>
+        </button>
+      </div>
+      <p class="shopHint"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> to buy &middot; <kbd>E</kbd> to close</p>
+    </div>
   </div>
 
   <div id="pause">
@@ -206,7 +315,7 @@
   <div id="gameover">
     <div class="box">
       <h2>Isles lost</h2>
-      <p>The void claimed you. You fell with 0 hearts remaining. Press R to fall again.</p>
+      <p>The isles went dark with 0 hearts left. The embers are still warm.</p>
       <div class="figures">
         <div>Time<b id="goTime">&mdash;</b></div>
         <div>Sunstones<b id="goShards">0 / 12</b></div>
@@ -216,6 +325,7 @@
   </div>
 
   <div id="flash"></div>
+  <div id="damage"></div>
 </div>
 <script type="module" src="src/main.js"></script>
 </body>

@@ -81,7 +81,10 @@ export class GameRenderer {
     this.buildSky();
     this.buildHighlight();
     this.buildParticles();
+    this.buildForge();
     this.sunstoneSprites = new Map();
+    this.emberSprites = new Map();
+    this.wispSprites = new Map();
     this.resolveSize();
   }
 
@@ -222,6 +225,96 @@ export class GameRenderer {
     this.highlightMesh = new THREE.LineSegments(edges, mat);
     this.highlightMesh.visible = false;
     this.scene.add(this.highlightMesh);
+  }
+
+  /** The Sunforge: a dark plinth hanging under the crust with a lit ember at its heart. */
+  buildForge() {
+    const spot = this.world.sunforge;
+    if (!spot) return;
+    const group = new THREE.Group();
+    const stone = new THREE.MeshLambertMaterial({ color: 0x372f52 });
+    const trim = new THREE.MeshLambertMaterial({ color: 0x8b7fb8 });
+
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.55, 0.92), stone);
+    plinth.position.y = -0.3;
+    group.add(plinth);
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.1, 1.04), trim);
+    rim.position.y = -0.02;
+    group.add(rim);
+    const gem = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.46),
+      new THREE.MeshBasicMaterial({ color: 0xffd2a4 }),
+    );
+    gem.position.y = -0.62;
+    group.add(gem);
+
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: this.sunstoneTexture(), color: 0xffa060, transparent: true,
+      depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.9, fog: false,
+    }));
+    halo.scale.setScalar(3.2);
+    halo.position.y = -0.62;
+    group.add(halo);
+
+    const light = new THREE.PointLight(0xff9a5c, 20, 12, 1.7);
+    light.position.y = -0.7;
+    group.add(light);
+
+    group.position.set(spot.x + 0.5, spot.y - 0.02, spot.z + 0.5);
+    this.scene.add(group);
+    this.forge = group;
+    this.forgeHalo = halo;
+    this.forgeLight = light;
+    this.forgeGem = gem;
+  }
+
+  /** A small four-pointed spark for a shard lying on the ground. */
+  emberTexture() {
+    if (this._emberTex2) return this._emberTex2;
+    const size = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const g = ctx.createRadialGradient(size / 2, size / 2, 1, size / 2, size / 2, size / 2);
+    g.addColorStop(0, 'rgba(255, 246, 220, 1)');
+    g.addColorStop(0.25, 'rgba(255, 170, 90, 0.95)');
+    g.addColorStop(0.6, 'rgba(255, 110, 70, 0.35)');
+    g.addColorStop(1, 'rgba(255, 90, 60, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = 'rgba(255, 230, 190, 0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(size / 2, 6);
+    ctx.lineTo(size / 2, size - 6);
+    ctx.moveTo(6, size / 2);
+    ctx.lineTo(size - 6, size / 2);
+    ctx.stroke();
+    this._emberTex2 = new THREE.CanvasTexture(canvas);
+    return this._emberTex2;
+  }
+
+  /** A wisp: cold white core inside a slow violet halo. */
+  wispTexture() {
+    if (this._wispTex) return this._wispTex;
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const g = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+    g.addColorStop(0, 'rgba(245, 252, 255, 1)');
+    g.addColorStop(0.16, 'rgba(190, 240, 255, 0.95)');
+    g.addColorStop(0.42, 'rgba(140, 190, 255, 0.45)');
+    g.addColorStop(0.75, 'rgba(170, 130, 255, 0.16)');
+    g.addColorStop(1, 'rgba(150, 120, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+    ctx.fill();
+    this._wispTex = new THREE.CanvasTexture(canvas);
+    return this._wispTex;
   }
 
   buildParticles() {
@@ -402,6 +495,50 @@ export class GameRenderer {
     }
   }
 
+  // ---- embers, wisps, forge ---------------------------------------------------------------
+
+  /** Draw every live shard; the sprites are keyed by the shard object itself. */
+  syncEmbers(items) {
+    const tex = this.emberTexture();
+    for (const item of items) {
+      const existing = this.emberSprites.get(item);
+      if (!item.alive) {
+        if (existing) {
+          this.scene.remove(existing);
+          existing.material.dispose();
+          this.emberSprites.delete(item);
+        }
+        continue;
+      }
+      if (!existing) {
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: tex, color: 0xffffff, transparent: true, depthWrite: false,
+          blending: THREE.AdditiveBlending, opacity: 0.95, fog: false,
+        }));
+        sprite.scale.setScalar(0.62);
+        this.scene.add(sprite);
+        this.emberSprites.set(item, sprite);
+      }
+    }
+  }
+
+  /** Draw a glowing orb per wisp; its pulse is the warning the flip stays fair on. */
+  syncWisps(items) {
+    const tex = this.wispTexture();
+    for (const w of items) {
+      let sprite = this.wispSprites.get(w);
+      if (!sprite) {
+        sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: tex, color: 0xffffff, transparent: true, depthWrite: false,
+          blending: THREE.AdditiveBlending, opacity: 0.9, fog: false,
+        }));
+        sprite.scale.setScalar(2.2);
+        this.scene.add(sprite);
+        this.wispSprites.set(w, sprite);
+      }
+    }
+  }
+
   // ---- feedback ---------------------------------------------------------------------------
 
   burst(x, y, z, colour, count = 14) {
@@ -486,14 +623,30 @@ export class GameRenderer {
       colours.needsUpdate = true;
     }
 
-    let pulse = 0;
     for (const sprite of this.sunstoneSprites.values()) {
-      pulse += 0.0012;
-      sprite.material.opacity = 0.62 + Math.sin(this.elapsed * 2.6 + sprite.position.x) * 0.18;
-      sprite.scale.setScalar(1.8 + Math.sin(this.elapsed * 2.2 + sprite.position.z) * 0.12);
+      sprite.material.opacity = 0.7 + Math.sin(this.elapsed * 2.6 + sprite.position.x) * 0.2;
+      sprite.scale.setScalar(2.3 + Math.sin(this.elapsed * 2.2 + sprite.position.z) * 0.16);
+    }
+    for (const [item, sprite] of this.emberSprites) {
+      const bob = Math.sin(this.elapsed * 2.4 + item.phase) * 0.11;
+      sprite.position.set(item.x, item.y + bob, item.z);
+      sprite.material.opacity = 0.7 + Math.sin(this.elapsed * 3.4 + item.phase) * 0.25;
+      sprite.scale.setScalar(0.58 + Math.sin(this.elapsed * 2.8 + item.phase) * 0.07);
+    }
+    for (const [wisp, sprite] of this.wispSprites) {
+      sprite.position.set(wisp.x, wisp.y, wisp.z);
+      const glow = 1 + wisp.pulse * 0.45;
+      sprite.scale.setScalar(2.1 * glow);
+      sprite.material.opacity = 0.62 + wisp.pulse * 0.35;
+    }
+    if (this.forgeHalo) {
+      const beat = 0.5 + 0.5 * Math.sin(this.elapsed * 2.1);
+      this.forgeHalo.scale.setScalar(2.9 + beat * 0.7);
+      this.forgeHalo.material.opacity = 0.72 + beat * 0.26;
+      this.forgeLight.intensity = 15 + beat * 8;
+      this.forgeGem.rotation.y = this.elapsed * 0.9;
     }
     this.sky.position.copy(this.camera.position);
-    void pulse;
   }
 
   render() {

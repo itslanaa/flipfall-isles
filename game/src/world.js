@@ -19,6 +19,8 @@ export class World {
     this.heights = new Int16Array(WORLD_SIZE * WORLD_SIZE).fill(-1);
     /** @type {{x:number,y:number,z:number,taken:boolean}[]} */
     this.sunstones = [];
+    /** The Sunforge pedestal on the top isle: {x,y,z}, y being the crust block it hangs from. */
+    this.sunforge = null;
     /** Landmarks in the void between the islands: {cx, cy, cz}. */
     this.rocks = [];
     /** Chunk keys whose mesh is stale; render drains this. */
@@ -89,6 +91,7 @@ export class World {
     this.scatterRocks(rng);
     this.placeSunstones(rng);
     this.crystalsAndGlowshrooms(rng);
+    this.placeSunforge();
     this.findSpawn();
     this.dirty.clear();
   }
@@ -352,6 +355,30 @@ export class World {
         this.set(x, top - 1, z, GLOWSHROOM);
       }
     }
+
+  /**
+   * Hang the Sunforge under the top isle near its middle, on a column with three blocks of
+   * headroom below the crust, so it is reachable on foot straight after a flip.
+   */
+  placeSunforge() {
+    const c = Math.round(this.centre);
+    for (let ring = 0; ring < 10; ring++) {
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * TAU + ring * 0.37;
+        const r = 1.5 + ring * 1.3;
+        const x = Math.round(this.centre + Math.cos(a) * r);
+        const z = Math.round(this.centre + Math.sin(a) * r);
+        const crust = this.upperUnderside(x, z);
+        if (crust < 30) continue;
+        if (this.solid(x, crust - 1, z) || this.solid(x, crust - 2, z) || this.solid(x, crust - 3, z)) continue;
+        if (this.sunstones.some((e) => e.x === x && e.z === z)) continue;
+        if (Math.abs(x - c) < 1 && Math.abs(z - c) < 1) continue;
+        this.sunforge = { x, y: crust, z };
+        return;
+      }
+    }
+    this.sunforge = { x: c, y: this.upperUnderside(c, c), z: c };
+  }
 
   /**
    * Spawn on the island's highest open column near the middle, so the first frame looks out

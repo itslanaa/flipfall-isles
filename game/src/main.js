@@ -2,7 +2,8 @@
 // the camera, when the clock runs, and what a click does in each state.
 
 import {
-  AIR, BLOCKS, DIRT, FLIP, HOTBAR, LEAVES, PALE, PLAYER, SHARD_COUNT, SUNSTONE, WOOD,
+  AIR, BLOCKS, DIRT, EMBER, FLIP, HOTBAR, LEAVES, PALE, PLAYER, SHARD_COUNT, SUNFORGE,
+  SUNSTONE, WISP, WOOD,
 } from './config.js';
 import { World } from './world.js';
 import { Player } from './player.js';
@@ -11,9 +12,12 @@ import { GameRenderer } from './render.js';
 import { Input } from './input.js';
 import { Hud, formatTime } from './hud.js';
 import { Sound } from './audio.js';
+import { EmberField } from './shards.js';
+import { WispSwarm } from './wisps.js';
 
 const BEST_KEY = 'flipfall-isles-best';
 
+const TAU = Math.PI * 2;
 const params = new URLSearchParams(location.search);
 const requestedSeed = Number(params.get('seed'));
 const seed = Number.isFinite(requestedSeed) && requestedSeed > 0 ? Math.floor(requestedSeed) : 7;
@@ -29,9 +33,15 @@ const sound = new Sound();
 
 const maxHealth = 3;
 let currentHealth = maxHealth;
+let embers = 0;
+let shield = false;
+let airJump = false;
+
+const emberField = new EmberField();
+const wisps = new WispSwarm(world);
 
 const run = {
-  mode: 'title',       // title | playing | won
+  mode: 'title',       // title | playing | won | gameover
   elapsed: 0,
   selected: 0,
   target: null,
@@ -39,6 +49,9 @@ const run = {
   placeTimer: 0,
   hadLock: false,
   paused: false,
+  shopOpen: false,
+  forgeNear: false,
+  wispGrace: 0,
   best: loadBest(),
   readyFrames: 0,
   stepTimer: 0,
@@ -53,7 +66,11 @@ const input = new Input(canvas, {
       run.hadLock = true;
       run.paused = false;
       hud.showPause(false);
-    } else if (run.mode === 'playing' && run.hadLock) {
+      if (run.shopOpen) {
+        run.shopOpen = false;
+        hud.hideShop();
+      }
+    } else if (run.mode === 'playing' && run.hadLock && !run.shopOpen) {
       run.paused = true;
       hud.showPause(true);
     }
@@ -101,20 +118,37 @@ function startRun() {
   run.breakTimer = 0;
   run.placeTimer = 0;
   run.paused = false;
+  run.shopOpen = false;
+  run.wispGrace = 1.2;
+  // A new run starts whole: no leftover hearts, boons or embers from the last fall.
+  currentHealth = maxHealth;
+  embers = 0;
+  shield = false;
+  airJump = false;
   player.respawn();
+  player.extraJumps = 0;
+  player.jumpsUsed = 0;
+  player.gravityDir = 1;
   // Face out over the island rather than into the middle of it.
   player.yaw = Math.atan2(-(player.pos.x - world.centre), -(player.pos.z - world.centre));
   player.pitch = -0.08;
   player.blocksPlaced = 0;
   flip.reset();
+  emberField.reset();
+  wisps.reset();
   sound.wake();
   hud.hideTitle();
   hud.hideEnd();
+  hud.hideGameOver();
+  hud.hideShop();
   hud.showPause(false);
+  hud.setPrompt(false);
   hud.setGravity('Down');
   hud.setClock(0);
   hud.setShards(0, world.sunstones.length);
+  hud.setEmbers(0);
   hud.setHearts(currentHealth);
+  hud.setBoons({ shield, airJump });
   input.lock();
 }
 
@@ -148,6 +182,7 @@ function finishRun() {
     saveBest(seconds);
   }
   hud.setClock(seconds);
+  hud.setPrompt(false);
   hud.showEnd({ time: seconds, best, placed: player.blocksPlaced });
   sound.win();
 }
@@ -163,7 +198,10 @@ function mine() {
   world.set(t.x, t.y, t.z, AIR);
   view.burst(t.x, t.y, t.z, hex, 12);
   sound.dig();
-  takeSunstone(t);
+  // A sunstone is the prize; every other block sometimes sheds an ember shard.
+  if (!takeSunstone(t)) {
+    if (emberField.roll(t.x, t.y, t.z)) sound.shard();
+  }
 }
 
 function place() {
@@ -198,6 +236,132 @@ function pickTarget() {
   return world.raycast(eye.x, eye.y, eye.z, dx, dy, dz, PLAYER.reach);
 }
 
+// ---- sunforge, embers and wisps -----------------------------------------------------------
+
+function shopState() {
+  return { shards: embers, hearts: currentHealth, shield, airJump };
+}
+
+function playerNearForge() {
+  const spot = world.sunforge;
+  if (!spot) return false;
+  const dx = player.pos.x - (spot.x + 0.5);
+  const dy = player.pos.y - (spot.y - 0.9);
+  const dz = player.pos.z - (spot.z + 0.5);
+  return Math.hypot(dx, dy, dz) < SUNFORGE.reach;
+}
+
+function openShop() {
+  if (run.mode !== 'playing' || run.shopOpen) return;
+  run.shopOpen = true;
+  run.paused = false;
+  hud.showPause(false);
+  hud.setPrompt(false);
+  hud.showShop(shopState());
+  sound.forge();
+  if (input.locked) input.unlock();
+}
+
+function closeShop() {
+  if (!run.shopOpen) return;
+  run.shopOpen = false;
+  hud.hideShop();
+  if (run.mode === 'playing') input.lock();
+}
+
+function buy(item) {
+  if (!run.shopOpen) return;
+  if (item === 'heart' && currentHealth >= maxHealth) {
+    hud.toast('Hearts are already full', 1300);
+    sound.deny();
+    return;
+  }
+  if (item === 'shield' && shield) {
+    hud.toast('A shield is already lit', 1300);
+    sound.deny();
+    return;
+  }
+  if (item === 'jump' && airJump) {
+    hud.toast('Air jump is already yours', 1300);
+    sound.deny();
+    return;
+  }
+  const price = item === 'heart' ? EMBER.heartCost : item === 'shield' ? EMBER.shieldCost : EMBER.jumpCost;
+  if (embers < price) {
+    hud.toast(`Need ${price} embers`, 1300);
+    sound.deny();
+    return;
+  }
+  embers -= price;
+  if (item === 'heart') {
+    currentHealth = Math.min(maxHealth, currentHealth + 1);
+    hud.setHearts(currentHealth);
+    hud.toast('A heart rekindled', 1300);
+  } else if (item === 'shield') {
+    shield = true;
+    hud.toast('Shield lit: one fall or wisp blocked', 1600);
+  } else {
+    airJump = true;
+    player.extraJumps = 1;
+    hud.toast('Air jump unlocked', 1400);
+  }
+  hud.setEmbers(embers);
+  hud.setBoons({ shield, airJump });
+  hud.refreshShop(shopState());
+  hud.flash();
+  sound.buy();
+}
+
+/** The reachable end state: a visible lose screen that R restarts from. */
+function endRun() {
+  run.mode = 'gameover';
+  run.shopOpen = false;
+  hud.hideShop();
+  hud.setPrompt(false);
+  hud.showGameOver(run.elapsed, world.sunstones.length - world.sunstonesLeft(), world.sunstones.length);
+  input.unlock();
+  sound.thud();
+  hud.toast('Crumbled to dust', 2200);
+}
+
+/** Take one heart; a shield is spent by the caller instead. */
+function loseHeart(message) {
+  currentHealth -= 1;
+  hud.setHearts(currentHealth);
+  hud.damage();
+  sound.thud();
+  hud.toast(message, 1600);
+  if (currentHealth <= 0) {
+    endRun();
+    return true;
+  }
+  return false;
+}
+
+function hurtFromWisp(wisp) {
+  if (run.wispGrace > 0) return;
+  const dx = player.pos.x - wisp.x;
+  const dz = player.pos.z - wisp.z;
+  const len = Math.hypot(dx, dz) || 1;
+  let dead;
+  if (shield) {
+    shield = false;
+    hud.setBoons({ shield, airJump });
+    hud.toast('The shield takes the burn', 1500);
+    sound.thud();
+    hud.damage();
+    dead = false;
+  } else {
+    dead = loseHeart('A wisp burns a heart');
+  }
+  if (dead) return;
+  player.vel.x += (dx / len) * 7.5;
+  player.vel.z += (dz / len) * 7.5;
+  player.vel.y = 3.2 * flip.dir;
+  player.onGround = false;
+  run.wispGrace = WISP.recover;
+}
+
 // ---- frame --------------------------------------------------------------------------------
 
 function titleCamera() {
@@ -217,6 +381,20 @@ function playingCamera() {
 }
 
 function updatePlaying(dt) {
+  // The Sunforge pauses the isles: no clock, no physics, just purchases.
+  if (run.shopOpen) {
+    playingCamera();
+    hud.setPrompt(false);
+    view.showHighlight(null);
+    if (input.tappedKey('KeyE') || input.tappedKey('Escape')) {
+      closeShop();
+    } else {
+      if (input.tappedKey('Digit1')) buy('heart');
+      if (input.tappedKey('Digit2')) buy('shield');
+      if (input.tappedKey('Digit3')) buy('jump');
+    }
+    return;
+  }
   if (run.paused) {
     playingCamera();
     return;
@@ -238,6 +416,16 @@ function updatePlaying(dt) {
     restartRun();
     return;
   }
+
+  // The Sunforge hangs under the top isle; E opens it only within reach.
+  run.forgeNear = playerNearForge();
+  hud.setPrompt(run.forgeNear);
+  if (run.forgeNear && input.tappedKey('KeyE')) {
+    openShop();
+    playingCamera();
+    return;
+  }
+
   for (let i = 0; i < HOTBAR.length; i++) {
     if (input.tappedKey(`Digit${i + 1}`)) selectBlock(i);
   }
@@ -249,7 +437,19 @@ function updatePlaying(dt) {
   // A staged screenshot holds its pose; every other frame runs the physics for real.
   const frozen = Boolean(shot) && shot !== 'start';
   if (shot === 'flip') flip.roll = 2.15;
-  if (!frozen) player.update(dt, flip.dir, input.move());
+  if (!frozen) {
+    const move = input.move();
+    move.jumpTap = input.tappedKey('Space');
+    player.update(dt, flip.dir, move);
+    wisps.update(dt, player.pos);
+    const picked = emberField.update(dt, player);
+    if (picked > 0) {
+      embers += picked;
+      hud.setEmbers(embers);
+      sound.shard();
+    }
+    run.wispGrace = Math.max(0, run.wispGrace - dt);
+  }
 
   if (!wasGround && player.onGround) sound.step();
   if (player.onGround) {
@@ -262,21 +462,26 @@ function updatePlaying(dt) {
   }
 
   if (player.inVoid()) {
-    currentHealth -= 1;
-    if (currentHealth <= 0) {
-      sound.thud();
-      hud.showGameOver(run.elapsed, world.sunstones.length - world.sunstonesLeft(), world.sunstones.length);
-      run.mode = 'gameover';
-      input.unlock();
-      hud.toast('Crumbled to dust', 2200);
+    if (shield) {
+      shield = false;
+      hud.setBoons({ shield, airJump });
+      hud.damage();
+      hud.toast('The shield catches you', 1500);
+    } else if (loseHeart('The void hands you back')) {
       return;
     }
     player.respawn();
     flip.reset();
     hud.setGravity('Down');
+    run.wispGrace = 1.2;
     sound.thud();
-    hud.toast('The void hands you back', 1400);
-    hud.setHearts(currentHealth);
+  }
+
+  // A wisp is a slow patrol, not an ambush: it pulses first, and the grace period is real.
+  const wisp = run.wispGrace <= 0 ? wisps.touching(player.pos) : null;
+  if (wisp) {
+    hurtFromWisp(wisp);
+    if (run.mode !== 'playing') return;
   }
 
   run.elapsed += dt;
@@ -288,18 +493,17 @@ function updatePlaying(dt) {
 
   run.breakTimer = Math.max(0, run.breakTimer - dt);
   run.placeTimer = Math.max(0, run.placeTimer - dt);
-  if (!run.paused) {
-    if (input.buttons.has(0) && run.breakTimer === 0) {
-      mine();
-      run.breakTimer = PLAYER.breakCooldown;
-    }
-    if (input.buttons.has(2) && run.placeTimer === 0) {
-      place();
-      run.placeTimer = PLAYER.placeCooldown;
-    }
+  if (input.buttons.has(0) && run.breakTimer === 0) {
+    mine();
+    run.breakTimer = PLAYER.breakCooldown;
+  }
+  if (input.buttons.has(2) && run.placeTimer === 0) {
+    place();
+    run.placeTimer = PLAYER.placeCooldown;
   }
   hud.setShards(world.sunstones.length - world.sunstonesLeft(), world.sunstones.length);
   hud.setHearts(currentHealth);
+  hud.setBoons({ shield, airJump });
 }
 
 let last = performance.now();
@@ -307,6 +511,8 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
+  view.syncEmbers(emberField.items);
+  view.syncWisps(wisps.items);
   view.update(dt);
 
   if (run.mode === 'title') {
@@ -346,6 +552,11 @@ document.getElementById('pause').addEventListener('click', () => {
   if (run.mode === 'playing') input.lock();
 });
 addEventListener('keydown', (e) => {
+  // Both end screens advertise R, so R must work on both of them (Enter too).
+  if (e.code === 'KeyR' && (run.mode === 'won' || run.mode === 'gameover')) {
+    restartRun();
+    return;
+  }
   if (e.code !== 'Enter') return;
   if (run.mode === 'title') startRun();
   else if (run.mode === 'won' || run.mode === 'gameover') restartRun();
@@ -499,6 +710,7 @@ function coverage(eye, yaw, pitch) {
   let centre = 0;
   let wood = 0;
   let sun = 0;
+  let low = 0;
   for (let v = -1; v <= 1.001; v += 0.2) {
     for (let u = -1; u <= 1.001; u += 0.2) {
       const th = Math.tan(halfH) * u;
@@ -515,6 +727,7 @@ function coverage(eye, yaw, pitch) {
         const id = world.get(hit.x, hit.y, hit.z);
         if (id === WOOD || id === LEAVES) wood += 1;
         if (id === SUNSTONE) sun += 1;
+        if (hit.y < 25) low += 1;
         if (Math.abs(u) < 0.11 && Math.abs(v) < 0.11) centre = hit.distance;
       }
     }
@@ -524,6 +737,7 @@ function coverage(eye, yaw, pitch) {
     near: total ? near / total : 0,
     wood: wood / 121,
     sun: sun / 121,
+    low: total ? low / total : 0,
     centre,
   };
 }
@@ -597,6 +811,102 @@ function stagePlayView(want) {
   player.yaw = best.yaw;
   player.pitch = best.pitch;
   return best;
+}
+
+// ---- depth-loop screenshot scenes --------------------------------------------------------
+
+function bankSunstones(n) {
+  let banked = 0;
+  for (const e of world.sunstones) {
+    if (banked >= n) break;
+    if (e.taken) continue;
+    world.set(e.x, e.y, e.z, DIRT);
+    e.taken = true;
+    banked += 1;
+  }
+  return banked;
+}
+
+/**
+ * A real hang, not a free camera: the body stands on the top isle's underside with its eye
+ * 1.6 blocks below the crust, looking down and inward so the lower island reads overhead once
+ * the view rolls with gravity.
+ */
+function stageHangView() {
+  let best = null;
+  for (let i = 0; i < 40; i++) {
+    const a = (i / 40) * TAU + 0.17;
+    for (const radius of [12.5, 14.5, 10.5, 16.5, 8.5]) {
+      const gx = Math.round(world.centre + Math.cos(a) * radius);
+      const gz = Math.round(world.centre + Math.sin(a) * radius);
+      const crust = world.upperUnderside(gx, gz);
+      if (crust < 38) continue;
+      if (world.solid(gx, crust - 1, gz) || world.solid(gx, crust - 2, gz)) continue;
+      const bx = gx + 0.5;
+      const bz = gz + 0.5;
+      const eye = { x: bx, y: crust - 1.62, z: bz };
+      if (world.solid(Math.floor(bx), Math.floor(eye.y), Math.floor(bz))) continue;
+      // Forward is (-sin yaw, -cos yaw): to face the middle, yaw = atan2(bx - c, bz - c).
+      const toward = Math.atan2(bx - world.centre, bz - world.centre);
+      for (const pitch of [-0.4, -0.55, -0.7, -0.85]) {
+        for (const off of [-0.5, -0.25, 0, 0.25, 0.5]) {
+          const yaw = toward + off;
+          const c = coverage(eye, yaw, pitch);
+          const score = c.low * 2.6 - Math.abs(c.fill - 0.56) * 2.2 - c.near * 2.6
+            + Math.min(0.4, c.wood * 6) - Math.abs(off) * 0.3;
+          if (!best || score > best.score) {
+            best = { score, eye, yaw, pitch, crust, bx, bz, fill: c.fill, low: c.low };
+          }
+        }
+      }
+    }
+  }
+  if (!best) return null;
+  player.placeAt(best.bx, best.crust - 0.9, best.bz);
+  player.onGround = true;
+  player.gravityDir = -1;
+  player.yaw = best.yaw;
+  player.pitch = best.pitch;
+  return best;
+}
+
+/** Park a wisp in shot on purpose (staging only; live wisps patrol on their own). */
+function placeShowWisp(dist, side, drop = 0.9, index = 0) {
+  const w = wisps.items[index];
+  if (!w) return;
+  const eye = player.eye();
+  const cp = Math.cos(player.pitch);
+  const fx = -Math.sin(player.yaw) * cp;
+  const fy = Math.sin(player.pitch);
+  const fz = -Math.cos(player.yaw) * cp;
+  const rx = Math.cos(player.yaw);
+  const rz = -Math.sin(player.yaw);
+  w.x = eye.x + fx * dist + rx * side;
+  w.z = eye.z + fz * dist + rz * side;
+  w.y = eye.y + fy * dist - drop;
+  w.pulse = 0.9;
+}
+
+/** A few loose shards in frame so the currency reads in the world, not only in the HUD. */
+function stageShardsNearView(n = 3) {
+  const eye = player.eye();
+  const cp = Math.cos(player.pitch);
+  const fx = -Math.sin(player.yaw) * cp;
+  const fy = Math.sin(player.pitch);
+  const fz = -Math.cos(player.yaw) * cp;
+  const rx = Math.cos(player.yaw);
+  const rz = -Math.sin(player.yaw);
+  emberField.reset();
+  for (let i = 0; i < n; i++) {
+    emberField.items.push({
+      x: eye.x + fx * (3.4 + i * 0.9) + rx * (i - 1) * 1.2,
+      y: eye.y + fy * (3.4 + i * 0.9) - 0.3 + i * 0.2,
+      z: eye.z + fz * (3.4 + i * 0.9) + rz * (i - 1) * 1.2,
+      phase: i * 1.7,
+      age: 0,
+      alive: true,
+    });
+  }
 }
 
 function stageShot() {
@@ -705,33 +1015,85 @@ function stageShot() {
       }
     }
   } else if (shot === 'underside') {
+    // The cover: a real player hang under the crust, the lower isle overhead in the rolled view.
     run.mode = 'playing';
     hud.hideTitle();
     hud.setGravity('Up');
-    hud.toast('Falling up', 60000);
-    run.elapsed = 41;
-    hud.setClock(run.elapsed);
     flip.dir = -1;
     flip.from = 0;
     flip.to = Math.PI;
     flip.progress = 1;
     flip.roll = Number(params.get('roll') ?? Math.PI);
-    // Hanging in the gap below the mirrored island, looking up at its crust.
-    if (!stageUndersideView(Number(params.get('fill') ?? 0.56))) {
+    run.elapsed = 68;
+    airJump = true;
+    player.extraJumps = 1;
+    if (!stageHangView()) {
       player.respawn();
       player.pos.y += 22;
-      player.pitch = 1.0;
+      player.pitch = -0.6;
     }
-    let banked = 0;
-    for (const e of world.sunstones) {
-      if (banked >= 3) break;
-      world.set(e.x, e.y, e.z, DIRT);
-      e.taken = true;
-      banked += 1;
-    }
+    const banked = bankSunstones(3);
     view.rebuildAll();
     view.syncSunstones(world.sunstones);
     hud.setShards(banked, world.sunstones.length);
+    hud.setEmbers(5);
+    hud.setHearts(3);
+    hud.setBoons({ shield: false, airJump: true });
+    hud.setClock(run.elapsed);
+    placeShowWisp(6.5, -3.4, 0.9);
+    placeShowWisp(11, 5.5, 1.9, 1);
+    stageShardsNearView(3);
+  } else if (shot === 'shop') {
+    // The proof shot: open Sunforge, a wisp in view, the ember counter in the HUD.
+    run.mode = 'playing';
+    hud.hideTitle();
+    hud.setGravity('Up');
+    flip.dir = -1;
+    flip.from = 0;
+    flip.to = Math.PI;
+    flip.progress = 1;
+    flip.roll = Math.PI;
+    player.extraJumps = 0;
+    embers = 9;
+    currentHealth = 2;
+    shield = true;
+    airJump = false;
+    // Hang in the open gap: the overlay hides the middle, so the wisps sit either side of it.
+    if (!stageHangView()) player.respawn();
+    const banked = bankSunstones(4);
+    view.rebuildAll();
+    view.syncSunstones(world.sunstones);
+    run.elapsed = 72;
+    hud.setShards(banked, world.sunstones.length);
+    hud.setEmbers(embers);
+    hud.setHearts(currentHealth);
+    hud.setBoons({ shield, airJump });
+    hud.setClock(run.elapsed);
+    placeShowWisp(6.5, 5.6, 0.6, 0);
+    placeShowWisp(6.5, -5.6, 0.9, 1);
+    placeShowWisp(9.5, 0, 4.6, 2);
+    run.shopOpen = true;
+    hud.showShop(shopState());
+  } else if (shot === 'lose') {
+    run.mode = 'gameover';
+    hud.hideTitle();
+    hud.setGravity('Up');
+    flip.dir = -1;
+    flip.from = 0;
+    flip.to = Math.PI;
+    flip.progress = 1;
+    flip.roll = Math.PI;
+    player.extraJumps = 0;
+    if (!stageHangView()) player.respawn();
+    const banked = bankSunstones(4);
+    view.rebuildAll();
+    view.syncSunstones(world.sunstones);
+    placeShowWisp(6, -2.5, 0.8);
+    run.elapsed = 126;
+    hud.setShards(banked, world.sunstones.length);
+    hud.setEmbers(7);
+    hud.setHearts(0);
+    hud.showGameOver(run.elapsed, banked, world.sunstones.length);
   }
   if (params.get('dbg')) {
     const e = player.eye();
@@ -750,5 +1112,14 @@ function stageShot() {
 
 stageShot();
 // A handle for staging and browser tests, only when the URL asks for it.
-if (params.get('dbg')) window.__dbg = { player, world, flip, view, run, hud };
+if (params.get('dbg')) {
+  const dbg = { player, world, flip, view, run, hud, wisps, emberField, mine, buy, openShop, closeShop };
+  Object.defineProperties(dbg, {
+    embers: { get: () => embers },
+    shield: { get: () => shield },
+    airJump: { get: () => airJump },
+    health: { get: () => currentHealth },
+  });
+  window.__dbg = dbg;
+}
 requestAnimationFrame(frame);

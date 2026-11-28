@@ -33,8 +33,9 @@ nothing holds it up. It is here to show the layout and the hand-in, not to win: 
 fixed house games, so handed in unchanged it plays as that game.
 
 - `game/`: the game as static files, `index.html` and its ES modules, no library and no network request.
-  `?shot=start|play|end&seed=N` stages a screenshot scene and sets `window.__shotReady`.
-- `screenshots/`: three JPEG screenshots of the game; the first by name is the cover.
+  `?shot=start|underside|shop|lose|end&seed=N` stages a screenshot scene and sets `window.__shotReady`.
+- `screenshots/`: four JPEG screenshots of the game; the first by name is the cover. (The title screen is still
+  reachable in game with `?shot=start` but is not in the hand-in set.)
 - `shots.json`: the scene each screenshot was taken from.
 - `main.ts`: hands the entry in (copies `game/` and `screenshots/` to `/output` and writes `dossier.json`).
 - `serve.ts`: `node serve.ts` serves `game/` on http://localhost:8080 to play it.

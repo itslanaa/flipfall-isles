@@ -91,6 +91,28 @@ export class Sound {
     });
   }
 
+  /** A shard tinkling into the purse. */
+  shard() {
+    this.tone({ freq: 1320, endFreq: 1760, dur: 0.1, type: 'sine', gain: 0.16 });
+    this.tone({ freq: 1760, dur: 0.09, type: 'sine', gain: 0.09, delay: 0.045 });
+  }
+
+  /** The Sunforge waking when its shop opens. */
+  forge() {
+    this.tone({ freq: 196, endFreq: 330, dur: 0.34, type: 'triangle', gain: 0.2 });
+    this.tone({ freq: 660, dur: 0.22, type: 'sine', gain: 0.1, delay: 0.1 });
+  }
+
+  buy() {
+    [523, 784, 1046].forEach((freq, i) => {
+      this.tone({ freq, dur: 0.26, type: 'triangle', gain: 0.18, delay: i * 0.06 });
+    });
+  }
+
+  deny() {
+    this.tone({ freq: 170, endFreq: 120, dur: 0.16, type: 'square', gain: 0.06 });
+  }
+
   thud() {
     this.tone({ freq: 120, endFreq: 42, dur: 0.4, type: 'sine', gain: 0.4 });
     this.noise({ dur: 0.3, freq: 220, q: 0.8, gain: 0.3 });

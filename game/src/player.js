@@ -16,6 +16,11 @@ export class Player {
     this.halfWidth = PLAYER.width / 2;
     this.halfHeight = PLAYER.height / 2;
     this.blocksPlaced = 0;
+    /** Which way gravity pulls this frame: +1 down, -1 up. The eye rides with it. */
+    this.gravityDir = 1;
+    /** Air jumps the Sunforge has sold this run. */
+    this.extraJumps = 0;
+    this.jumpsUsed = 0;
   }
 
   placeAt(x, y, z) {
@@ -33,9 +38,17 @@ export class Player {
     this.placeAt(s.x, s.y, s.z);
   }
 
-  /** Camera sits at the same offset from the body centre whichever way gravity points. */
+  /**
+   * The eye sits at head height whichever way gravity points: above the body centre falling
+   * down, below it hanging from a ceiling. Without this the flipped view is face-first into
+   * the crust.
+   */
   eye() {
-    return { x: this.pos.x, y: this.pos.y + PLAYER.eyeAboveCentre, z: this.pos.z };
+    return {
+      x: this.pos.x,
+      y: this.pos.y + PLAYER.eyeAboveCentre * this.gravityDir,
+      z: this.pos.z,
+    };
   }
 
   blocked() {
@@ -103,6 +116,7 @@ export class Player {
    */
   update(dt, gravityDir, move) {
     const p = PLAYER;
+    this.gravityDir = gravityDir;
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
     const wishX = -sin * move.forward + cos * move.right;
@@ -119,6 +133,11 @@ export class Player {
     if (move.jump && this.onGround) {
       this.vel.y = p.jump * gravityDir;
       this.onGround = false;
+      this.jumpsUsed = 1;
+    } else if (move.jumpTap && !this.onGround && this.jumpsUsed < 1 + this.extraJumps) {
+      // A bought air jump: one more push away from the surface, spent on a fresh tap.
+      this.vel.y = p.jump * gravityDir * 0.94;
+      this.jumpsUsed += 1;
     }
 
     this.vel.y -= p.gravity * gravityDir * dt;
@@ -135,6 +154,7 @@ export class Player {
     } else {
       this.onGround = false;
     }
+    if (this.onGround) this.jumpsUsed = 0;
 
     if (this.sweep('x', this.vel.x * dt)) this.vel.x = 0;
     if (this.sweep('z', this.vel.z * dt)) this.vel.z = 0;
