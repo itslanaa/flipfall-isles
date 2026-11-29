@@ -2,7 +2,7 @@
 // the camera, when the clock runs, and what a click does in each state.
 
 import {
-  AIR, BLOCKS, DIRT, EMBER, FLIP, HOTBAR, LEAVES, PALE, PLAYER, SHARD_COUNT, SUNFORGE,
+  AIR, BLOCKS, DIRT, EMBER, FLIP, HOTBAR, LEAVES, PALE, PLAYER, SCORE, SHARD_COUNT, SUNFORGE,
   SUNSTONE, WISP, WOOD,
 } from './config.js';
 import { World } from './world.js';
@@ -16,6 +16,7 @@ import { EmberField } from './shards.js';
 import { WispSwarm } from './wisps.js';
 
 const BEST_KEY = 'flipfall-isles-best';
+const BEST_SCORE_KEY = 'flipfall-isles-best-score';
 
 const TAU = Math.PI * 2;
 const params = new URLSearchParams(location.search);
@@ -36,6 +37,10 @@ let currentHealth = maxHealth;
 let embers = 0;
 let shield = false;
 let airJump = false;
+let score = 0;
+let bestScore = loadBestScore();
+let lastSunstoneAt = -Infinity;
+let combo = 1;
 
 const emberField = new EmberField();
 const wisps = new WispSwarm(world);
@@ -89,6 +94,24 @@ function loadBest() {
   }
 }
 
+function loadBestScore() {
+  try {
+    const raw = localStorage.getItem(BEST_SCORE_KEY);
+    const value = raw === null ? NaN : Number(raw);
+    return Number.isFinite(value) && value >= 0 ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBestScore(value) {
+  try {
+    localStorage.setItem(BEST_SCORE_KEY, String(value));
+  } catch {
+    /* private mode: the run still counts, it just is not remembered */
+  }
+}
+
 function saveBest(seconds) {
   try {
     localStorage.setItem(BEST_KEY, String(seconds));
@@ -120,6 +143,9 @@ function startRun() {
   run.paused = false;
   run.shopOpen = false;
   run.wispGrace = 1.2;
+  score = 0;
+  lastSunstoneAt = -Infinity;
+  combo = 1;
   // A new run starts whole: no leftover hearts, boons or embers from the last fall.
   currentHealth = maxHealth;
   embers = 0;
@@ -149,6 +175,8 @@ function startRun() {
   hud.setEmbers(0);
   hud.setHearts(currentHealth);
   hud.setBoons({ shield, airJump });
+  hud.setScore(0);
+  hud.setCombo(1);
   input.lock();
 }
 
@@ -158,6 +186,14 @@ function restartRun() {
   hud.toast('New isles, new fall', 1400);
 }
 
+function timeBonus() {
+  return Math.max(0, SCORE.timeBonusBase - Math.floor(run.elapsed) * SCORE.timeBonusDecay);
+}
+
+function currentScore() {
+  return score + timeBonus();
+}
+
 function takeSunstone(block) {
   const sunstone = world.sunstoneAt(block.x, block.y, block.z);
   if (!sunstone) return false;
@@ -165,9 +201,18 @@ function takeSunstone(block) {
   view.syncSunstones(world.sunstones);
   hud.flash();
   sound.sunstone();
+  // Combo: a sunstone banked within the window of the last one is worth double.
+  const within = (run.elapsed - lastSunstoneAt) <= SCORE.comboWindow;
+  combo = within ? SCORE.comboMultiplier : 1;
+  lastSunstoneAt = run.elapsed;
+  score += SCORE.sunstone * combo;
+  hud.setScore(currentScore());
+  hud.setCombo(combo);
+  if (combo > 1) hud.toast('Combo x2!', 900);
   const left = world.sunstonesLeft();
   hud.setShards(world.sunstones.length - left, world.sunstones.length);
   hud.toast(left === 0 ? 'Every sunstone is yours' : `${left} sunstone${left === 1 ? '' : 's'} to go`);
+  wisps.setCollected(world.sunstones.length - left);
   if (left === 0) finishRun();
   return true;
 }
@@ -176,14 +221,19 @@ function finishRun() {
   run.mode = 'won';
   input.unlock();
   const seconds = run.elapsed;
-  const best = run.best === null ? seconds : Math.min(run.best, seconds);
+  const finalScore = currentScore();
   if (run.best === null || seconds < run.best) {
     run.best = seconds;
     saveBest(seconds);
   }
+  if (finalScore > bestScore) {
+    bestScore = finalScore;
+    saveBestScore(bestScore);
+  }
   hud.setClock(seconds);
   hud.setPrompt(false);
-  hud.showEnd({ time: seconds, best, placed: player.blocksPlaced });
+  hud.setScore(finalScore);
+  hud.showEnd({ score: finalScore, bestScore, time: seconds, placed: player.blocksPlaced });
   sound.win();
 }
 
@@ -318,7 +368,13 @@ function endRun() {
   run.shopOpen = false;
   hud.hideShop();
   hud.setPrompt(false);
-  hud.showGameOver(run.elapsed, world.sunstones.length - world.sunstonesLeft(), world.sunstones.length);
+  const finalScore = currentScore();
+  if (finalScore > bestScore) {
+    bestScore = finalScore;
+    saveBestScore(bestScore);
+  }
+  hud.setScore(finalScore);
+  hud.showGameOver(run.elapsed, world.sunstones.length - world.sunstonesLeft(), world.sunstones.length, finalScore, bestScore);
   input.unlock();
   sound.thud();
   hud.toast('Crumbled to dust', 2200);
@@ -445,7 +501,9 @@ function updatePlaying(dt) {
     const picked = emberField.update(dt, player);
     if (picked > 0) {
       embers += picked;
+      score += SCORE.ember * picked;
       hud.setEmbers(embers);
+      hud.setScore(currentScore());
       sound.shard();
     }
     run.wispGrace = Math.max(0, run.wispGrace - dt);
@@ -486,6 +544,7 @@ function updatePlaying(dt) {
 
   run.elapsed += dt;
   hud.setClock(run.elapsed);
+  hud.setScore(currentScore());
 
   playingCamera();
   run.target = pickTarget();
@@ -562,6 +621,7 @@ addEventListener('keydown', (e) => {
   else if (run.mode === 'won' || run.mode === 'gameover') restartRun();
 });
 
+hud.onRestart = restartRun;
 hud.setShards(0, SHARD_COUNT);
 hud.showTitle(run.best);
 view.queueAllChunks();
@@ -1002,7 +1062,9 @@ function stageShot() {
     if (shot === 'end') {
       run.elapsed = 104;
       player.blocksPlaced = 37;
-      hud.showEnd({ time: 104, best: 104, placed: 37 });
+      score = world.sunstones.length * SCORE.sunstone + Math.max(0, SCORE.timeBonusBase - 104 * SCORE.timeBonusDecay);
+      hud.setScore(score);
+      hud.showEnd({ score, bestScore: Math.max(bestScore, score), time: 104, placed: 37 });
     } else {
       run.elapsed = 68;
       hud.setClock(run.elapsed);
@@ -1037,6 +1099,8 @@ function stageShot() {
     view.syncSunstones(world.sunstones);
     hud.setShards(banked, world.sunstones.length);
     hud.setEmbers(5);
+    score = 5 * SCORE.ember;
+    hud.setScore(currentScore());
     hud.setHearts(3);
     hud.setBoons({ shield: false, airJump: true });
     hud.setClock(run.elapsed);
@@ -1055,6 +1119,7 @@ function stageShot() {
     flip.roll = Math.PI;
     player.extraJumps = 0;
     embers = 9;
+    score = 9 * SCORE.ember;
     currentHealth = 2;
     shield = true;
     airJump = false;
@@ -1066,6 +1131,7 @@ function stageShot() {
     run.elapsed = 72;
     hud.setShards(banked, world.sunstones.length);
     hud.setEmbers(embers);
+    hud.setScore(currentScore());
     hud.setHearts(currentHealth);
     hud.setBoons({ shield, airJump });
     hud.setClock(run.elapsed);
@@ -1092,8 +1158,10 @@ function stageShot() {
     run.elapsed = 126;
     hud.setShards(banked, world.sunstones.length);
     hud.setEmbers(7);
+    score = banked * SCORE.sunstone + 7 * SCORE.ember + Math.max(0, SCORE.timeBonusBase - 126 * SCORE.timeBonusDecay);
+    hud.setScore(score);
     hud.setHearts(0);
-    hud.showGameOver(run.elapsed, banked, world.sunstones.length);
+    hud.showGameOver(run.elapsed, banked, world.sunstones.length, score, Math.max(bestScore, score));
   }
   if (params.get('dbg')) {
     const e = player.eye();

@@ -1,5 +1,6 @@
-// Wisps: three slow patrols that drift under the top isle. They hug the crust, circle at
-// different radii and pulse their glow so a flip never lands you on one unseen. Data only.
+// Wisps: patrols under the top isle. They start at three and grow (+1 per 4 sunstones, max 6);
+// each sunstone makes them ~10% faster. They hug the crust, circle at different radii and
+// pulse their glow so a flip never lands you on one unseen. Data only.
 
 import { WISP } from './config.js';
 
@@ -11,25 +12,43 @@ export class WispSwarm {
     this.world = world;
     this.items = [];
     this.time = 0;
+    this.collected = 0;
     this.reset();
   }
 
   reset() {
     this.time = 0;
+    this.collected = 0;
     this.items = [];
-    for (let i = 0; i < WISP.count; i++) {
-      this.items.push({
-        angle: 0.6 + i * (TAU / WISP.count),
-        radius: 5.5 + i * 3.4,
-        speed: WISP.speed * (i % 2 === 0 ? 1 : -1),
-        phase: i * 1.9,
-        x: this.world.centre,
-        y: 44,
-        z: this.world.centre,
-        pulse: 0,
-      });
-    }
+    for (let i = 0; i < WISP.count; i++) this.addWisp(i);
     this.update(0);
+  }
+
+  /** Keep the swarm in step with how many sunstones have been banked. */
+  setCollected(n) {
+    this.collected = n;
+    const target = Math.min(WISP.maxCount, WISP.count + Math.floor(n / WISP.perSunstones));
+    while (this.items.length < target) this.addWisp(this.items.length);
+    const mult = 1 + WISP.speedPerSunstone * n;
+    for (const w of this.items) {
+      const base = WISP.speed * (w.index % 2 === 0 ? 1 : -1);
+      w.speed = base * mult;
+    }
+  }
+
+  addWisp(i) {
+    const n = i;
+    this.items.push({
+      index: n,
+      angle: 0.6 + n * (TAU / Math.max(1, WISP.count)),
+      radius: 5.5 + (n % 4) * 3.4,
+      speed: WISP.speed * (n % 2 === 0 ? 1 : -1),
+      phase: n * 1.9,
+      x: this.world.centre,
+      y: 44,
+      z: this.world.centre,
+      pulse: 0,
+    });
   }
 
   update(dt, playerPos = null) {

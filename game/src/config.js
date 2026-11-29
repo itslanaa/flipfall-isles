@@ -76,8 +76,11 @@ export const EMBER = {
 
 /** Wisps: slow patrols under the top isle that cost a heart to touch. */
 export const WISP = {
-  count: 3,
+  count: 3,           // starting count
+  maxCount: 6,        // +1 per 4 sunstones collected, capped here
+  perSunstones: 4,    // sunstones needed for each extra wisp
   speed: 0.34,        // radians per second around the isle
+  speedPerSunstone: 0.1, // ~10% faster per sunstone collected
   hitRadius: 1.5,
   recover: 1.7,       // seconds of grace after a hit
   hang: 1.75,         // blocks below the crust
@@ -86,4 +89,14 @@ export const WISP = {
 /** The Sunforge pedestal on the top isle. */
 export const SUNFORGE = {
   reach: 3.4,
+};
+
+/** Scoring: points per sunstone, per ember shard, plus a time bonus at the end. */
+export const SCORE = {
+  sunstone: 100,
+  ember: 10,
+  comboWindow: 10,     // seconds between sunstones for the x2 combo
+  comboMultiplier: 2,
+  timeBonusBase: 2000, // points at time 0, decaying per second
+  timeBonusDecay: 4,   // points lost per second
 };

@@ -83,21 +83,23 @@
   #crosshair::after { top: 8px; left: 1px; height: 2px; width: 16px; }
 
   #stats {
-    position: absolute; top: 22px; left: 24px; display: flex; flex-direction: column; gap: 7px;
-    font-size: 15px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim);
-    background: rgba(11, 13, 28, 0.58); backdrop-filter: blur(6px);
-    border: 1px solid rgba(238, 243, 255, 0.12); border-radius: 10px;
-    padding: 12px 16px;
+    position: absolute; top: 22px; left: 24px; display: flex; flex-direction: column; gap: 9px;
+    font-size: 16px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim);
+    background: rgba(11, 13, 28, 0.72); backdrop-filter: blur(8px);
+    border: 1px solid rgba(238, 243, 255, 0.16); border-radius: 12px;
+    padding: 16px 20px; min-width: 230px;
   }
-  #stats .row { display: flex; gap: 10px; align-items: center; }
+  #stats .row { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
   #stats .row[hidden] { display: none; }
-  #stats b { color: var(--ink); font-size: 30px; line-height: 1; letter-spacing: 0.04em; }
+  #stats b { color: var(--ink); font-size: 34px; line-height: 1; letter-spacing: 0.04em; }
+  #stats .score b { color: var(--ember); font-size: 38px; }
   #stats .shards b { color: var(--ink); }
   #stats .embers b { color: var(--ember); }
   #stats .embers b .emberIcon { margin-right: 7px; }
-  #stats .hearts b { display: flex; align-items: center; gap: 4px; }
-  #stats .hearts svg { width: 24px; height: 22px; fill: var(--mint); filter: drop-shadow(0 0 5px rgba(111, 227, 180, 0.55)); }
+  #stats .hearts b { display: flex; align-items: center; gap: 5px; }
+  #stats .hearts svg { width: 28px; height: 26px; fill: var(--mint); filter: drop-shadow(0 0 5px rgba(111, 227, 180, 0.55)); }
   #stats .hearts svg.off { fill: rgba(238, 243, 255, 0.16); filter: none; }
+  #stats .combo { font-size: 14px; color: var(--ember); letter-spacing: 0.1em; margin-left: 8px; }
   #stats .boons b { display: flex; gap: 6px; }
   #stats .boon {
     font-style: normal; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase;
@@ -166,18 +168,34 @@
   /* ---- pause + end ---- */
   #pause, #end, #gameover {
     position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
-    background: rgba(9, 11, 24, 0.62); backdrop-filter: blur(3px); text-align: center;
+    text-align: center;
   }
   #pause.on, #end.on, #gameover.on { display: flex; }
-  #pause .box, #end .box, #gameover .box { padding: 36px 44px; max-width: 560px; }
-  #pause h2, #end h2, #gameover h2 { margin: 0 0 10px; font-size: 28px; letter-spacing: 0.14em; text-transform: uppercase; }
+  /* Pause keeps a light dim; end screens are clean cards with no muddy full-screen wash. */
+  #pause { background: rgba(9, 11, 24, 0.35); backdrop-filter: blur(2px); }
+  #end, #gameover { background: transparent; }
+  #pause .box, #end .box, #gameover .box { padding: 40px 48px; max-width: 440px; }
+  #end .box, #gameover .box {
+    background: linear-gradient(180deg, rgba(24, 26, 52, 0.92), rgba(11, 13, 28, 0.92));
+    border: 1px solid rgba(255, 154, 92, 0.45); border-radius: 18px;
+    box-shadow: 0 0 60px rgba(255, 130, 80, 0.18);
+  }
+  #pause h2, #end h2, #gameover h2 { margin: 0 0 8px; font-size: 30px; letter-spacing: 0.16em; text-transform: uppercase; }
   #end h2 { color: var(--ember); }
   #gameover h2 { color: var(--ember); }
-  #pause p, #end p, #gameover p { margin: 0; color: var(--dim); font-size: 13px; line-height: 1.8; }
-  #end .figures, #gameover .figures { display: flex; gap: 40px; justify-content: center; margin: 26px 0 8px; }
+  #end .scoreBig, #gameover .scoreBig { font-size: 64px; line-height: 1; letter-spacing: 0.02em; color: var(--ink); margin: 14px 0 4px; }
+  #end .bestLine, #gameover .bestLine { font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); margin-bottom: 18px; }
+  #end .bestLine b, #gameover .bestLine b { color: var(--mint); font-size: 18px; }
+  #end .figures, #gameover .figures { display: flex; gap: 40px; justify-content: center; margin: 12px 0 20px; }
   #end .figures div, #gameover .figures div { font-size: 10.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
-  #end .figures b, #gameover .figures b { display: block; margin-top: 6px; font-size: 26px; letter-spacing: 0.04em; color: var(--ink); }
-  #end .hint, #gameover .hint { margin-top: 22px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--mint); }
+  #end .figures b, #gameover .figures b { display: block; margin-top: 6px; font-size: 22px; letter-spacing: 0.04em; color: var(--ink); }
+  .restartBtn {
+    margin-top: 6px; padding: 12px 28px; border: 1px solid var(--ember); background: rgba(255, 154, 92, 0.16);
+    color: var(--ink); font: inherit; font-size: 14px; letter-spacing: 0.18em; text-transform: uppercase;
+    cursor: pointer; border-radius: 10px; transition: background 140ms ease, transform 140ms ease;
+  }
+  .restartBtn:hover { background: rgba(255, 154, 92, 0.32); transform: translateY(-1px); }
+  #end .hint, #gameover .hint { margin-top: 12px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--mint); }
 
   /* ---- sunforge ---- */
   #shop {
@@ -250,6 +268,7 @@
     <div id="hud">
     <div id="crosshair"></div>
     <div id="stats">
+      <div class="row score"><span>Score</span><b id="scoreDisplay">0</b><span id="comboDisplay" class="combo"></span></div>
       <div class="row shards"><span>Sunstones</span><b><i class="sunIcon"></i><span id="shardCount">0</span> / <span id="shardTotal">12</span></b></div>
       <div class="row embers"><span>Embers</span><b><i class="emberIcon"></i><span id="emberCount">0</span></b></div>
       <div class="row hearts"><span>Hearts</span><b id="heartsDisplay"></b></div>
@@ -302,25 +321,28 @@
   <div id="end">
     <div class="box">
       <h2>Isles restored</h2>
-      <p>Every sunstone is yours. The two islands settle back into balance.</p>
+      <div class="scoreBig" id="endScore">0</div>
+      <div class="bestLine">Best <b id="endBest">&mdash;</b></div>
       <div class="figures">
-        <div>Your time<b id="endTime">&mdash;</b></div>
-        <div>Best<b id="endBest">&mdash;</b></div>
-        <div>Blocks placed<b id="endPlaced">0</b></div>
+        <div>Time<b id="endTime">&mdash;</b></div>
+        <div>Sunstones<b id="endShards">12 / 12</b></div>
       </div>
-      <div class="hint">Press R to fall again      </div>
+      <button class="restartBtn" id="endRestart" type="button">Restart</button>
+      <div class="hint">or press R</div>
     </div>
   </div>
 
   <div id="gameover">
     <div class="box">
       <h2>Isles lost</h2>
-      <p>The isles went dark with 0 hearts left. The embers are still warm.</p>
+      <div class="scoreBig" id="goScore">0</div>
+      <div class="bestLine">Best <b id="goBest">&mdash;</b></div>
       <div class="figures">
         <div>Time<b id="goTime">&mdash;</b></div>
         <div>Sunstones<b id="goShards">0 / 12</b></div>
       </div>
-      <div class="hint">Press R to fall again</div>
+      <button class="restartBtn" id="goRestart" type="button">Restart</button>
+      <div class="hint">or press R</div>
     </div>
   </div>
 

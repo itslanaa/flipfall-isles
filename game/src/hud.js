@@ -38,7 +38,9 @@ export class Hud {
       end: $('end'),
       endTime: $('endTime'),
       endBest: $('endBest'),
-      endPlaced: $('endPlaced'),
+      endScore: $('endScore'),
+      endShards: $('endShards'),
+      endRestart: $('endRestart'),
       flash: $('flash'),
       damage: $('damage'),
       shop: $('shop'),
@@ -49,11 +51,17 @@ export class Hud {
       gameover: $('gameover'),
       goTime: $('goTime'),
       goShards: $('goShards'),
+      goScore: $('goScore'),
+      goBest: $('goBest'),
+      goRestart: $('goRestart'),
+      scoreDisplay: $('scoreDisplay'),
+      comboDisplay: $('comboDisplay'),
     };
     this.toastTimer = 0;
     this.cache = {};
     this.maxHearts = 3;
     this.onBuy = null;
+    this.onRestart = null;
     this.buildHotbar();
     this.setShards(0, 0);
     this.setEmbers(0);
@@ -63,6 +71,9 @@ export class Hud {
       [this.el.buyJump, 'jump'],
     ]) {
       node.addEventListener('click', () => this.onBuy?.(item));
+    }
+    for (const node of [this.el.endRestart, this.el.goRestart]) {
+      node?.addEventListener('click', () => this.onRestart?.());
     }
   }
 
@@ -91,6 +102,7 @@ export class Hud {
   showTitle(bestSeconds) {
     this.el.best.textContent = bestSeconds ? formatTime(bestSeconds) : '—';
     this.el.title.classList.remove('hidden');
+    this.el.title.style.display = '';
     this.el.hud.classList.remove('on');
     this.el.end.classList.remove('on');
     this.el.pause.classList.remove('on');
@@ -101,6 +113,7 @@ export class Hud {
 
   hideTitle() {
     this.el.title.classList.add('hidden');
+    this.el.title.style.display = 'none';
     this.el.hud.classList.add('on');
   }
 
@@ -120,6 +133,18 @@ export class Hud {
     this.cache.embers = count;
     this.el.embers.textContent = String(count);
     this.el.shopEmbers.textContent = String(count);
+  }
+
+  setScore(count) {
+    if (this.cache.score === count) return;
+    this.cache.score = count;
+    this.el.scoreDisplay.textContent = String(count);
+  }
+
+  setCombo(mult) {
+    if (this.cache.combo === mult) return;
+    this.cache.combo = mult;
+    this.el.comboDisplay.textContent = mult > 1 ? `x${mult} COMBO` : '';
   }
 
   setHearts(count) {
@@ -206,10 +231,11 @@ export class Hud {
     this.el.pause.classList.toggle('on', on);
   }
 
-  showEnd({ time, best, placed }) {
+  showEnd({ score, bestScore, time, placed }) {
+    this.el.endScore.textContent = String(score);
+    this.el.endBest.textContent = String(bestScore);
     this.el.endTime.textContent = formatTime(time);
-    this.el.endBest.textContent = formatTime(best);
-    this.el.endPlaced.textContent = String(placed);
+    if (this.el.endShards) this.el.endShards.textContent = '12 / 12';
     this.el.end.classList.add('on');
     this.hideHud();
   }
@@ -241,9 +267,11 @@ export class Hud {
     this.el.shop.classList.remove('on');
   }
 
-  showGameOver(time, taken, total) {
+  showGameOver(time, taken, total, score, bestScore) {
     this.el.goTime.textContent = formatTime(time);
     this.el.goShards.textContent = `${taken} / ${total}`;
+    if (this.el.goScore) this.el.goScore.textContent = String(score);
+    if (this.el.goBest) this.el.goBest.textContent = String(bestScore);
     this.el.gameover.classList.add('on');
     this.hideHud();
     this.setPrompt(false);
