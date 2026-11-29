@@ -1,6 +1,6 @@
 [
-  { "name": "1-cover.jpg", "query": "?shot=underside&seed=7", "scene": "Cover: first-person hang under the top isle's crust, the other isle overhead in the flipped frame, glowing ember shards and a wisp in the gap, HUD reading Sunstones 3/12, Embers 5, three hearts, AIR JUMP and GRAVITY UP" },
+  { "name": "1-cover.jpg", "query": "?shot=underside&seed=7", "scene": "Cover: first-person hang under the top isle's crust, the other isle overhead in the flipped frame, glowing ember shards and a wisp in the gap, HUD reading SCORE 1778, Sunstones 3/12, Embers 5, three hearts, AIR JUMP and GRAVITY UP" },
   { "name": "2-shop.jpg", "query": "?shot=shop&seed=7", "scene": "The Sunforge shop open under the crust mid-hang: Heart 4, Shield 3 and Double-jump 6 with the ember balance (9) in the panel and in the HUD, two patrol wisps glowing either side of the overlay, game paused" },
-  { "name": "3-lose.jpg", "query": "?shot=lose&seed=7", "scene": "Lose screen: ISLES LOST after the last heart, run time and sunstones banked, PRESS R TO FALL AGAIN" },
-  { "name": "4-win.jpg", "query": "?shot=end&seed=7", "scene": "Win screen: ISLES RESTORED with your time, best time and blocks placed" }
+  { "name": "3-lose.jpg", "query": "?shot=lose&seed=7", "scene": "Lose screen: ISLES LOST after the last heart, final SCORE 1966, BEST 1966, run time, sunstones banked (4/12) and a Restart button" },
+  { "name": "4-win.jpg", "query": "?shot=end&seed=7", "scene": "Win screen: ISLES RESTORED with final SCORE 2784, BEST 2784, your time, sunstones (12/12) and a Restart button" }
 ]

@@ -208,10 +208,11 @@ function takeSunstone(block) {
   score += SCORE.sunstone * combo;
   hud.setScore(currentScore());
   hud.setCombo(combo);
-  if (combo > 1) hud.toast('Combo x2!', 900);
   const left = world.sunstonesLeft();
   hud.setShards(world.sunstones.length - left, world.sunstones.length);
-  hud.toast(left === 0 ? 'Every sunstone is yours' : `${left} sunstone${left === 1 ? '' : 's'} to go`);
+  hud.toast(left === 0 ? 'Every sunstone is yours' : combo > 1
+    ? `Combo x2! ${left} sunstone${left === 1 ? '' : 's'} to go`
+    : `${left} sunstone${left === 1 ? '' : 's'} to go`);
   wisps.setCollected(world.sunstones.length - left);
   if (left === 0) finishRun();
   return true;
@@ -545,6 +546,10 @@ function updatePlaying(dt) {
   run.elapsed += dt;
   hud.setClock(run.elapsed);
   hud.setScore(currentScore());
+  if (combo > 1 && run.elapsed - lastSunstoneAt > SCORE.comboWindow) {
+    combo = 1;
+    hud.setCombo(1);
+  }
 
   playingCamera();
   run.target = pickTarget();
