@@ -2,7 +2,7 @@
 // each sunstone makes them ~10% faster. They hug the crust, circle at different radii and
 // pulse their glow so a flip never lands you on one unseen. Data only.
 
-import { WISP } from './config.js';
+import { WAVE, WISP } from './config.js';
 
 const TAU = Math.PI * 2;
 
@@ -13,23 +13,26 @@ export class WispSwarm {
     this.items = [];
     this.time = 0;
     this.collected = 0;
+    this.wave = 1;
     this.reset();
   }
 
   reset() {
     this.time = 0;
     this.collected = 0;
+    this.wave = 1;
     this.items = [];
-    for (let i = 0; i < WISP.count; i++) this.addWisp(i);
+    for (let i = 0; i < WAVE.startCount; i++) this.addWisp(i);
+    this.setWave(1);
     this.update(0);
   }
 
-  /** Keep the swarm in step with how many sunstones have been banked. */
-  setCollected(n) {
-    this.collected = n;
-    const target = Math.min(WISP.maxCount, WISP.count + Math.floor(n / WISP.perSunstones));
+  /** Rebuild the swarm for a new wave: +1 wisp (capped) and +10% speed. */
+  setWave(n) {
+    this.wave = n;
+    const target = Math.min(WAVE.maxCount, WAVE.startCount + (n - 1));
     while (this.items.length < target) this.addWisp(this.items.length);
-    const mult = 1 + WISP.speedPerSunstone * n;
+    const mult = 1 + WAVE.speedPerWave * (n - 1);
     for (const w of this.items) {
       const base = WISP.speed * (w.index % 2 === 0 ? 1 : -1);
       w.speed = base * mult;
@@ -40,7 +43,7 @@ export class WispSwarm {
     const n = i;
     this.items.push({
       index: n,
-      angle: 0.6 + n * (TAU / Math.max(1, WISP.count)),
+      angle: 0.6 + n * (TAU / 6),
       radius: 5.5 + (n % 4) * 3.4,
       speed: WISP.speed * (n % 2 === 0 ? 1 : -1),
       phase: n * 1.9,

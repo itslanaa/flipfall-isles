@@ -22,6 +22,8 @@ export class Hud {
       hud: $('hud'),
       playBtn: $('playBtn'),
       best: $('bestScore'),
+      bestTime: $('bestTime'),
+      bestScoreTitle: $('bestScoreTitle'),
       shards: $('shardCount'),
       shardTotal: $('shardTotal'),
       embers: $('emberCount'),
@@ -54,6 +56,9 @@ export class Hud {
       goScore: $('goScore'),
       goBest: $('goBest'),
       goRestart: $('goRestart'),
+      waveDisplay: $('waveDisplay'),
+      waveBar: $('waveBar'),
+      waveWarn: $('waveWarn'),
       scoreDisplay: $('scoreDisplay'),
       comboDisplay: $('comboDisplay'),
     };
@@ -99,8 +104,9 @@ export class Hud {
     this.slots?.forEach((slot, i) => slot.classList.toggle('sel', i === index));
   }
 
-  showTitle(bestSeconds) {
-    this.el.best.textContent = bestSeconds ? formatTime(bestSeconds) : '—';
+  showTitle(bestSeconds, bestScore = 0) {
+    if (this.el.bestTime) this.el.bestTime.textContent = bestSeconds ? formatTime(bestSeconds) : '—';
+    if (this.el.bestScoreTitle) this.el.bestScoreTitle.textContent = bestScore > 0 ? String(bestScore) : '—';
     this.el.title.classList.remove('hidden');
     this.el.title.style.display = '';
     this.el.hud.classList.remove('on');
@@ -196,6 +202,28 @@ export class Hud {
     this.cache.gravity = label;
     this.el.gravity.textContent = label;
     this.el.gravityWrap.classList.toggle('up', label === 'Up');
+  }
+
+  setWave(n) {
+    if (this.cache.wave === n) return;
+    this.cache.wave = n;
+    if (this.el.waveDisplay) this.el.waveDisplay.textContent = `WAVE ${n}`;
+  }
+
+  setWaveCountdown(toNext, total) {
+    const pct = total > 0 ? Math.max(0, Math.min(100, (toNext / total) * 100)) : 0;
+    if (this.el.waveBar) this.el.waveBar.style.width = `${pct}%`;
+  }
+
+  showWaveWarning(text) {
+    if (this.el.waveWarn) {
+      this.el.waveWarn.textContent = text;
+      this.el.waveWarn.classList.add('on');
+    }
+  }
+
+  hideWaveWarning() {
+    this.el.waveWarn?.classList.remove('on');
   }
 
   setPrompt(on) {

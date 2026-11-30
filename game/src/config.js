@@ -74,6 +74,15 @@ export const EMBER = {
   jumpCost: 6,
 };
 
+/** Wave pacing: a new wave every ~40s, with a 5s calm warning before it. */
+export const WAVE = {
+  interval: 40,       // seconds between waves
+  calm: 5,            // seconds of calm warning before a wave lands
+  startCount: 3,      // wisps in wave 1
+  maxCount: 6,        // wisps cap
+  speedPerWave: 0.1,  // +10% wisp speed per wave
+};
+
 /** Wisps: slow patrols under the top isle that cost a heart to touch. */
 export const WISP = {
   count: 3,           // starting count

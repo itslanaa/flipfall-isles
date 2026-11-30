@@ -99,7 +99,18 @@
   #stats .hearts b { display: flex; align-items: center; gap: 5px; }
   #stats .hearts svg { width: 28px; height: 26px; fill: var(--mint); filter: drop-shadow(0 0 5px rgba(111, 227, 180, 0.55)); }
   #stats .hearts svg.off { fill: rgba(238, 243, 255, 0.16); filter: none; }
-  #stats .combo { font-size: 14px; color: var(--ember); letter-spacing: 0.1em; margin-left: 8px; }
+  #stats .combo { font-size: 18px; font-weight: 700; color: var(--ember); letter-spacing: 0.1em; margin-left: 8px; text-shadow: 0 0 10px rgba(255, 154, 92, 0.6); }
+  #waveBarWrap { width: 100%; height: 8px; margin-top: 6px; background: rgba(238, 243, 255, 0.12); border-radius: 999px; overflow: hidden; border: 1px solid rgba(238, 243, 255, 0.16); }
+  #waveBar { height: 100%; width: 100%; background: linear-gradient(90deg, #6fe3b4, #ff9a5c); transition: width 200ms linear; }
+  #waveWarn {
+    position: absolute; top: 90px; left: 50%; transform: translateX(-50%);
+    padding: 10px 22px; border-radius: 10px;
+    background: rgba(255, 95, 134, 0.22); border: 1px solid rgba(255, 95, 134, 0.7);
+    color: var(--ink); font-size: 16px; letter-spacing: 0.22em; text-transform: uppercase;
+    text-shadow: 0 0 12px rgba(255, 95, 134, 0.7);
+    display: none;
+  }
+  #waveWarn.on { display: block; }
   #stats .boons b { display: flex; gap: 6px; }
   #stats .boon {
     font-style: normal; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase;
@@ -262,7 +273,8 @@
       <dt>R</dt><dd>restart run</dd>
       <dt>1 &ndash; 6 / wheel</dt><dd>pick block</dd>
     </dl>
-    <div class="best">Best ascent&nbsp; <b id="bestScore">&mdash;</b></div>
+    <div class="best">Best time&nbsp; <b id="bestTime">&mdash;</b></div>
+    <div class="best">Best score&nbsp; <b id="bestScoreTitle">&mdash;</b></div>
   </section>
 
     <div id="hud">
@@ -274,8 +286,11 @@
       <div class="row hearts"><span>Hearts</span><b id="heartsDisplay"></b></div>
       <div class="row boons" id="boonsRow" hidden><span>Boons</span><b id="boonsList"></b></div>
       <div class="row"><span>Time</span><b id="clock">0:00</b></div>
+      <div class="row wave"><span>Wave</span><b id="waveDisplay">WAVE 1</b></div>
+      <div id="waveBarWrap"><div id="waveBar"></div></div>
     </div>
     <div id="gravityFlag">Gravity<b id="gravityText">Down</b></div>
+  <div id="waveWarn"></div>
     <div id="prompt"><kbd>E</kbd>Sunforge</div>
     <div id="hotbar"></div>
     <div id="toast"></div>

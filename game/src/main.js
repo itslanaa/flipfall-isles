@@ -3,7 +3,7 @@
 
 import {
   AIR, BLOCKS, DIRT, EMBER, FLIP, HOTBAR, LEAVES, PALE, PLAYER, SCORE, SHARD_COUNT, SUNFORGE,
-  SUNSTONE, WISP, WOOD,
+  SUNSTONE, WAVE, WISP, WOOD,
 } from './config.js';
 import { World } from './world.js';
 import { Player } from './player.js';
@@ -57,6 +57,9 @@ const run = {
   shopOpen: false,
   forgeNear: false,
   wispGrace: 0,
+  wave: 1,
+  nextWaveAt: WAVE.interval,
+  waveWarningShown: false,
   best: loadBest(),
   readyFrames: 0,
   stepTimer: 0,
@@ -162,6 +165,9 @@ function startRun() {
   flip.reset();
   emberField.reset();
   wisps.reset();
+  run.wave = 1;
+  run.nextWaveAt = WAVE.interval;
+  run.waveWarningShown = false;
   sound.wake();
   hud.hideTitle();
   hud.hideEnd();
@@ -173,6 +179,9 @@ function startRun() {
   hud.setClock(0);
   hud.setShards(0, world.sunstones.length);
   hud.setEmbers(0);
+  hud.setWave(1);
+  hud.setWaveCountdown(WAVE.interval, WAVE.interval);
+  hud.hideWaveWarning();
   hud.setHearts(currentHealth);
   hud.setBoons({ shield, airJump });
   hud.setScore(0);
@@ -201,9 +210,9 @@ function takeSunstone(block) {
   view.syncSunstones(world.sunstones);
   hud.flash();
   sound.sunstone();
-  // Combo: a sunstone banked within the window of the last one is worth double.
+  // Combo: sunstones banked within the window of the last one ramp x2 then x3.
   const within = (run.elapsed - lastSunstoneAt) <= SCORE.comboWindow;
-  combo = within ? SCORE.comboMultiplier : 1;
+  combo = within ? Math.min(3, combo + 1) : 1;
   lastSunstoneAt = run.elapsed;
   score += SCORE.sunstone * combo;
   hud.setScore(currentScore());
@@ -211,9 +220,8 @@ function takeSunstone(block) {
   const left = world.sunstonesLeft();
   hud.setShards(world.sunstones.length - left, world.sunstones.length);
   hud.toast(left === 0 ? 'Every sunstone is yours' : combo > 1
-    ? `Combo x2! ${left} sunstone${left === 1 ? '' : 's'} to go`
+    ? `Combo x${combo}! ${left} sunstone${left === 1 ? '' : 's'} to go`
     : `${left} sunstone${left === 1 ? '' : 's'} to go`);
-  wisps.setCollected(world.sunstones.length - left);
   if (left === 0) finishRun();
   return true;
 }
@@ -544,6 +552,30 @@ function updatePlaying(dt) {
   }
 
   run.elapsed += dt;
+
+  // --- Wisp Waves: visible escalation driven by the clock, not by sunstones ---
+  if (!shot) {
+    const incomingWave = run.wave + 1;
+    const timeToNext = run.nextWaveAt - run.elapsed;
+    if (timeToNext <= WAVE.calm && !run.waveWarningShown) {
+      run.waveWarningShown = true;
+      hud.showWaveWarning(`WAVE ${incomingWave} INCOMING`);
+      hud.toast(`Wave ${incomingWave} incoming`, 3200);
+    }
+    if (run.elapsed >= run.nextWaveAt) {
+      run.wave = incomingWave;
+      run.waveWarningShown = false;
+      wisps.setWave(run.wave);
+      hud.setWave(run.wave);
+      hud.hideWaveWarning();
+      hud.toast(`WAVE ${run.wave}`, 1800);
+      run.nextWaveAt += WAVE.interval;
+    }
+    view.setWave(run.wave);
+  }
+  const toNext = Math.max(0, run.nextWaveAt - run.elapsed);
+  hud.setWaveCountdown(toNext, WAVE.interval);
+
   hud.setClock(run.elapsed);
   hud.setScore(currentScore());
   if (combo > 1 && run.elapsed - lastSunstoneAt > SCORE.comboWindow) {
@@ -627,8 +659,9 @@ addEventListener('keydown', (e) => {
 });
 
 hud.onRestart = restartRun;
+hud.onBuy = buy;
 hud.setShards(0, SHARD_COUNT);
-hud.showTitle(run.best);
+hud.showTitle(run.best, bestScore);
 view.queueAllChunks();
 view.syncSunstones(world.sunstones);
 
@@ -1099,18 +1132,38 @@ function stageShot() {
       player.pos.y += 22;
       player.pitch = -0.6;
     }
+    // Peak-action cover: a darker sky + storm, several wisps closing in.
+    run.wave = 3;
+    wisps.setWave(3);
+    view.setWave(3);
     const banked = bankSunstones(3);
+    // Plant a glowing sunstone in reach so it reads in the frame.
+    const spare = world.sunstones.find((e) => !e.taken);
+    if (spare) {
+      const eye = player.eye();
+      const cp = Math.cos(player.pitch);
+      const fx = -Math.sin(player.yaw) * cp;
+      const fy = Math.sin(player.pitch);
+      const fz = -Math.cos(player.yaw) * cp;
+      spare.x = Math.round(eye.x + fx * 4);
+      spare.y = Math.round(eye.y + fy * 4);
+      spare.z = Math.round(eye.z + fz * 4);
+      world.set(spare.x, spare.y, spare.z, SUNSTONE);
+    }
     view.rebuildAll();
     view.syncSunstones(world.sunstones);
-    hud.setShards(banked, world.sunstones.length);
+    hud.setShards(world.sunstones.length - world.sunstonesLeft(), world.sunstones.length);
     hud.setEmbers(5);
     score = 5 * SCORE.ember;
     hud.setScore(currentScore());
     hud.setHearts(3);
     hud.setBoons({ shield: false, airJump: true });
     hud.setClock(run.elapsed);
-    placeShowWisp(6.5, -3.4, 0.9);
-    placeShowWisp(11, 5.5, 1.9, 1);
+    hud.setWave(3);
+    hud.setWaveCountdown(WAVE.interval, WAVE.interval);
+    placeShowWisp(3.4, -2.2, 0.5, 0);
+    placeShowWisp(5.0, 2.4, 0.8, 1);
+    placeShowWisp(6.6, -1.0, 1.1, 2);
     stageShardsNearView(3);
   } else if (shot === 'shop') {
     // The proof shot: open Sunforge, a wisp in view, the ember counter in the HUD.

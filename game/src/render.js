@@ -76,11 +76,13 @@ export class GameRenderer {
     this.chunkMeshes = new Map();
     this.pending = [];
     this.elapsed = 0;
+    this.wave = 1;
 
     this.buildLights();
     this.buildSky();
     this.buildHighlight();
     this.buildParticles();
+    this.buildStorm();
     this.buildForge();
     this.sunstoneSprites = new Map();
     this.emberSprites = new Map();
@@ -335,6 +337,23 @@ export class GameRenderer {
     this.particleCursor = 0;
   }
 
+  /** Storm rain for higher waves: a veil of falling streaks around the camera. */
+  buildStorm() {
+    const count = 140;
+    this.stormCount = count;
+    this.stormPositions = new Float32Array(count * 3);
+    this.stormParticles = Array.from({ length: count }, () => ({
+      x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1,
+    }));
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.stormPositions, 3));
+    const mat = new THREE.PointsMaterial({ size: 0.09, color: 0xb8c6e6, transparent: true, opacity: 0.7, depthWrite: false });
+    this.stormMesh = new THREE.Points(geo, mat);
+    this.stormMesh.frustumCulled = false;
+    this.scene.add(this.stormMesh);
+    this.stormReady = false;
+  }
+
   // ---- chunk meshing ----------------------------------------------------------------------
 
   queueAllChunks() {
@@ -574,6 +593,10 @@ export class GameRenderer {
 
   // ---- frame ------------------------------------------------------------------------------
 
+  setWave(n) {
+    this.wave = Math.max(1, n | 0);
+  }
+
   aim(eye, yaw, pitch, roll) {
     this.camera.position.set(eye.x, eye.y, eye.z);
     this.camera.rotation.set(pitch, yaw, roll, 'YXZ');
@@ -646,6 +669,57 @@ export class GameRenderer {
       this.forgeLight.intensity = 15 + beat * 8;
       this.forgeGem.rotation.y = this.elapsed * 0.9;
     }
+    // Sky darkens and storm rain builds as the waves rise.
+    const waveT = Math.max(0, Math.min(1, (this.wave - 1) / (6 - 1)));
+    const skyColor = 1 - waveT * 0.42;
+    this.sky.material.color.setRGB(skyColor, skyColor * 0.92, skyColor * 0.98);
+    if (this.scene.fog) {
+      this.scene.fog.density = 0.0052 + waveT * 0.009;
+      const fogR = 0.4 + waveT * 0.05;
+      const fogG = 0.35 + waveT * 0.05;
+      const fogB = 0.45 + waveT * 0.1;
+      this.scene.fog.color.setRGB(fogR, fogG, fogB);
+    }
+
+    // Storm particles: only past wave 1, fall as rain around the camera.
+    const stormActive = this.wave >= 2;
+    this.stormMesh.visible = stormActive;
+    if (stormActive) {
+      const cx = this.camera.position.x;
+      const cy = this.camera.position.y;
+      const cz = this.camera.position.z;
+      for (let i = 0; i < this.stormCount; i++) {
+        const p = this.stormParticles[i];
+        if (p.life <= 0) {
+          p.x = cx + (Math.random() - 0.5) * 46;
+          p.y = cy + 12 + Math.random() * 22;
+          p.z = cz + (Math.random() - 0.5) * 46;
+          p.vx = (Math.random() - 0.5) * 1.6;
+          p.vy = -9 - Math.random() * 7;
+          p.vz = (Math.random() - 0.5) * 1.6;
+          p.life = 1.1 + Math.random() * 0.6;
+          p.maxLife = p.life;
+        }
+        p.life -= dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+        if (p.life <= 0 || p.y < cy - 34) p.life = 0;
+        const k = i * 3;
+        if (p.life > 0) {
+          this.stormPositions[k] = p.x;
+          this.stormPositions[k + 1] = p.y;
+          this.stormPositions[k + 2] = p.z;
+        } else {
+          this.stormPositions[k] = 0;
+          this.stormPositions[k + 1] = -999;
+          this.stormPositions[k + 2] = 0;
+        }
+      }
+      this.stormMesh.geometry.attributes.position.needsUpdate = true;
+      this.stormMesh.material.opacity = 0.25 + waveT * 0.55;
+    }
+
     this.sky.position.copy(this.camera.position);
   }
 
